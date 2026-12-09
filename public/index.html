@@ -604,7 +604,9 @@ const geoChip = g => !g ? '' : `<a class="geo${g.inside?'':' out'}" href="${esc(
 let store, staff=[], att=[], monthAtt=[], cfg={...DEF_CFG}, unDay, unMon;
 const hash=location.hash.slice(1), isAdmin=hash==='admin';
 /* #q-<branch>-<code> = the branch QR code. The staff member is the one whose personal link was opened on this phone. */
-const qrM=hash.match(/^q-([A-Za-z0-9_]{1,40})-([a-f0-9]{16,64})$/), qrScan=qrM?{b:qrM[1],t:qrM[2]}:null;
+/* QR link: ?q=<branch>-<code> (some scanner apps drop the "#…" part, so the query form is used; #q- still works) */
+const qStr=new URLSearchParams(location.search).get('q')||(hash.startsWith('q-')?hash.slice(2):'');
+const qrM=qStr.match(/^([A-Za-z0-9_]{1,40})-([a-f0-9]{16,64})$/), qrScan=qrM?{b:qrM[1],t:qrM[2]}:null;
 const savedSid=()=>{ try{ return localStorage.getItem('vh_sid')||''; }catch{ return ''; } };
 const staffId=hash.startsWith('s-')?hash.slice(2):qrScan?savedSid():null;   // '' = QR scanned on a phone not registered yet
 const isStaff=staffId!==null;
@@ -821,7 +823,7 @@ async function showQr(id,fresh){
     b={...b,qr:code}; if(fresh) toast(L('புதிய QR உருவானது — இதை அச்சிட்டு பழையதை மாற்றவும்'));
   }
   try{ await loadQr(); }catch(er){ return toast(er.message); }
-  const q=qrcode(0,'M'); q.addData(appBase()+'#q-'+b.id+'-'+b.qr); q.make();
+  const q=qrcode(0,'M'); q.addData(appBase()+'?q='+b.id+'-'+b.qr); q.make();
   $('qrImg').innerHTML=q.createSvgTag({cellSize:8,margin:4,scalable:true});
   $('qrName').textContent=b.name; qrOpen=b.id; $('qrBox').classList.remove('hide');
 }
