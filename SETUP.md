@@ -11,13 +11,18 @@ vignesh-attendance/
 ```
 
 ## How staff attendance is checked
-Staff mark IN / OUT from **their own phone**, using their personal link. The **server** accepts it only if:
+Staff open their personal link **once** on their own phone (this registers the phone). After that they mark IN / OUT by
+**scanning the QR code put up at the branch**. The **server** accepts it only if:
 
-1. **Branch Wi-Fi** — the phone is connected to a branch's Wi-Fi (the request's public IP matches the IP registered for that branch). Mobile data or any other Wi-Fi is refused.
-2. **GPS** — the phone's location is inside that branch's radius (default 50 m) and the GPS accuracy is good enough (default ±100 m or better).
-3. **Time window** — IN opens 15 min before the branch's IN time and closes 2 hours after it (both adjustable). Marking after the IN time shows as **Late**; OUT before the OUT time shows as **Early**.
-4. **Own phone** — each link is locked to the first phone that opens it. The admin can **Reset phone** when someone changes phones.
-5. **Once a day** — one IN and one OUT per person per day. The time is taken from the server (India time), not the phone.
+1. **Branch QR code** (main check, on by default) — the scan carries the branch's secret QR code. Admin page → Branches →
+   **QR code** shows it; **Print** it and stick it at the entrance. **New QR** replaces the code — old printouts stop working
+   (use it if a photo of the QR is being passed around).
+2. **Branch Wi-Fi** (optional, off by default) — the phone is connected to a branch's Wi-Fi (its public IP matches one registered with **Register Wi-Fi here**).
+3. **GPS** (optional, off by default) — the phone's location is inside that branch's radius and accurate enough.
+   Turn 2 and 3 on in **Attendance rules** if you want extra checks on top of the QR.
+4. **Time window** — IN opens 15 min before the branch's IN time and closes 2 hours after it (both adjustable). Marking after the IN time shows as **Late**; OUT before the OUT time shows as **Early**.
+5. **Own phone** — each link is locked to the first phone that opens it. The admin can **Reset phone** when someone changes phones.
+6. **Once a day** — one IN and one OUT per person per day. The time is taken from the server (India time), not the phone.
 
 Staff cannot write to the database directly. When something fails (phone dead, router down) the admin uses **Mark IN / Mark OUT** in the admin page; that entry shows **By admin**.
 
@@ -98,7 +103,12 @@ Open `https://<project>.web.app/#admin` → sign in with the admin email and pas
 ## 6. Tell the staff
 - Open your link **on your own phone** the first time — it gets locked to that phone.
   Always open it in the same browser (e.g. Chrome). Clearing browser data or changing phones locks you out → ask the admin to **Reset phone**.
-- At the branch: **connect to the branch Wi-Fi**, turn on **Location/GPS**, open your link, tap **IN**. Before leaving, tap **OUT**.
+- At the branch: **scan the branch QR code** with the phone camera, choose **IN** and tap **Submit**. Before leaving, scan again, choose **OUT**, **Submit**.
+- **Special time (permission)** — stepping out during the shift: scan, choose **Special time**, type a reason (optional),
+  **Submit** ("Going out"). On return: scan again, **Submit** ("I'm back"). OUT is blocked while a permission is open.
+  The admin sees each permission (times, duration, reason) in the register, and the monthly total in the summary.
+  Scan with the same phone and browser where you opened your link (if it says "Phone not registered", open your link once, then scan again).
+  If the Wi-Fi / GPS rules are switched on, also connect to the branch Wi-Fi and allow location.
 - Tip: add the link to the home screen (Chrome menu → *Add to Home screen*).
 
 ### When the branch's internet IP changes

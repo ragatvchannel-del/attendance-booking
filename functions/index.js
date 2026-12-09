@@ -77,8 +77,9 @@ const rulesOf = (cfg) => ({
   earlyMin: num(cfg.earlyMin, 15),  // IN opens this many minutes before the IN time
   inCutoff: num(cfg.inCutoff, 120), // IN closes this many minutes after the IN time
   maxAcc: num(cfg.maxAcc, 100),     // reject GPS readings less accurate than this (metres)
-  reqWifi: bool(cfg.reqWifi, true),
-  reqGps: bool(cfg.reqGps, true),
+  reqQr: bool(cfg.reqQr, true),     // main check: scan the branch's printed QR code
+  reqWifi: bool(cfg.reqWifi, false), // optional extra: branch Wi-Fi
+  reqGps: bool(cfg.reqGps, false),   // optional extra: GPS inside the branch radius
   homeOnly: bool(cfg.homeOnly, false),
 });
 
@@ -114,7 +115,10 @@ function netKey(ip) {
 }
 
 /** Stop with a reason code the web page turns into a Tamil / English message. */
-const fail = (reason, extra = {}) => new HttpsError("failed-precondition", reason, { reason, ...extra });
+const fail = (reason, extra = {}) => {
+  logger.warn("refused", { reason, ...extra }); // so a refused IN/OUT can be traced in the logs
+  return new HttpsError("failed-precondition", reason, { reason, ...extra });
+};
 
 async function isAdminUid(uid) {
   if (!uid) return false;
@@ -148,41 +152,56 @@ exports.attendance = onCall({ region: REGION }, async (request) => {
   // An admin opening a staff link (e.g. "Open link" in the admin page) only previews it:
   // the phone is not locked and nothing can be marked.
   const preview = await isAdminUid(request.auth?.uid);
+  const all = cfg.branches || [];
+
+  // The branch QR code that was scanned: { b: branch id, t: secret code printed in the QR }.
+  const q = request.data?.qr || {};
+  const qrBr = typeof q.t === "string" && q.t.length >= 16 ? all.find((b) => b.id === q.b && b.qr === q.t) || null : null;
 
   if (action === "hello") {
     if (!preview) await bindDevice(sid, device);
-    return { name: s.name, date: now.date, needGps: R.reqGps, preview };
+    return { name: s.name, date: now.date, needGps: R.reqGps, needQr: R.reqQr, preview,
+      qr: q.t ? (qrBr ? qrBr.name : false) : null };
   }
-  if (action !== "in" && action !== "out") throw new HttpsError("invalid-argument", "action");
+  // in / out = start and end of the day; pout / pback = permission (step out during the shift, then come back)
+  if (!["in", "out", "pout", "pback"].includes(action)) throw new HttpsError("invalid-argument", "action");
   if (preview) throw fail("admin");
   await bindDevice(sid, device);
+  if (!all.length) throw fail("nobranch");
 
-  const brs = (cfg.branches || []).filter((b) => Number.isFinite(b.lat) && Number.isFinite(b.lng));
-  if (!brs.length) throw fail("nobranch");
-  const hasPos = Number.isFinite(lat) && Number.isFinite(lng);
+  // 1. Branch QR code (main check): the mark must come from scanning a branch's current QR.
+  let br = null;
+  if (R.reqQr) {
+    if (!qrBr) throw fail(q.t ? "qrbad" : "qr");
+    br = qrBr;
+  }
 
-  // 1. Branch Wi-Fi: the request must come from a branch's registered public IP.
+  // 2. Branch Wi-Fi (optional): the request must come from that branch's registered public IP.
   const ip = clientIp(request.rawRequest), net = netKey(ip);
-  const onWifi = net ? brs.filter((b) => (b.wifi || []).includes(net)) : [];
+  const located = all.filter((b) => Number.isFinite(b.lat) && Number.isFinite(b.lng));
+  const hasPos = Number.isFinite(lat) && Number.isFinite(lng);
+  const onWifi = net ? (br ? [br] : all).filter((b) => (b.wifi || []).includes(net)) : [];
   if (R.reqWifi && !onWifi.length) throw fail("wifi", { ip });
-  let br = onWifi.length > 1 && hasPos ? nearest(onWifi, lat, lng) : onWifi[0] || null;
+  if (!br && onWifi.length) br = (onWifi.length > 1 && hasPos && nearest(onWifi.filter((b) => located.includes(b)), lat, lng)) || onWifi[0];
 
-  // 2. GPS: good accuracy and inside the radius of that branch (or the nearest one if Wi-Fi is off).
+  // 3. GPS (optional): good accuracy and inside the radius of that branch.
   let geo = null;
   if (R.reqGps && !hasPos) throw fail("nogps");
   if (hasPos) {
     const a = Number.isFinite(acc) ? acc : 9999;
-    const target = br || nearest(brs, lat, lng);
-    const dist = distM(target.lat, target.lng, lat, lng);
-    const radius = Number(target.radius) || 50;
-    geo = { lat, lng, acc: a, dist, inside: dist <= radius, branch: target.id, bname: target.name };
-    if (R.reqGps) {
-      if (a > R.maxAcc) throw fail("weak", { acc: a });
-      if (!geo.inside) throw fail("far", { dist, bname: target.name });
-    }
-    if (!br) br = target;
+    const target = br ? (located.includes(br) ? br : null) : nearest(located, lat, lng);
+    if (target) {
+      const dist = distM(target.lat, target.lng, lat, lng);
+      const radius = Number(target.radius) || 50;
+      geo = { lat, lng, acc: a, dist, inside: dist <= radius, branch: target.id, bname: target.name };
+      if (R.reqGps) {
+        if (a > R.maxAcc) throw fail("weak", { acc: a });
+        if (!geo.inside) throw fail("far", { dist, bname: target.name });
+      }
+      if (!br) br = target;
+    } else if (R.reqGps) throw fail("nobranch"); // GPS check is on but the branch location is not set
   }
-  if (!br) br = brs.find((b) => b.id === s.branch) || brs[0]; // only if both checks are switched off
+  if (!br) br = all.find((b) => b.id === s.branch) || all[0]; // only if every check is switched off
 
   // 3. Home branch only (optional).
   if (R.homeOnly && br.id !== s.branch) throw fail("home");
@@ -197,7 +216,8 @@ exports.attendance = onCall({ region: REGION }, async (request) => {
 
   // 5. Save once — one IN and one OUT per staff per day.
   const ref = db.collection("att").doc(`${now.date}_${sid}`);
-  const netRec = { ip, net, branch: onWifi.length ? br.id : "" };
+  const netRec = { ip, net, branch: onWifi.includes(br) ? br.id : "" };
+  const via = R.reqQr ? "qr" : "link";
   return db.runTransaction(async (tx) => {
     const cur = (await tx.get(ref)).data() || {};
     if (cur.leave) throw fail("leave");
@@ -205,14 +225,32 @@ exports.attendance = onCall({ region: REGION }, async (request) => {
       if (cur.in) throw fail("donein");
       tx.set(ref, {
         sid, name: s.name, date: now.date, month: now.date.slice(0, 7),
-        in: now.hm, inAt: FieldValue.serverTimestamp(), inGeo: geo, inNet: netRec, inBy: "self",
+        in: now.hm, inAt: FieldValue.serverTimestamp(), inGeo: geo, inNet: netRec, inBy: "self", inVia: via, inBranch: br.id,
         inShift: shift.in, // saved so "Late" stays correct even if the branch time changes later
       }, { merge: true });
+    } else if (action === "pout" || action === "pback") {
+      // Permission: allowed only between IN and OUT; one open permission at a time, at most 6 a day.
+      if (!cur.in) throw fail("noin");
+      if (cur.out) throw fail("doneout");
+      const perms = Array.isArray(cur.perms) ? cur.perms.slice() : [];
+      const open = perms.length && !perms[perms.length - 1].back ? perms[perms.length - 1] : null;
+      if (action === "pout") {
+        if (open) throw fail("permopen", { since: open.out });
+        if (perms.length >= 6) throw fail("permmax");
+        const reason = String(request.data?.reason || "").replace(/\s+/g, " ").trim().slice(0, 100);
+        perms.push({ out: now.hm, outAt: Date.now(), reason, branch: br.id, via });
+      } else {
+        if (!open) throw fail("noperm");
+        Object.assign(open, { back: now.hm, backAt: Date.now() });
+      }
+      tx.set(ref, { perms }, { merge: true });
     } else {
       if (!cur.in) throw fail("noin");
       if (cur.out) throw fail("doneout");
+      const perms = Array.isArray(cur.perms) ? cur.perms : [];
+      if (perms.length && !perms[perms.length - 1].back) throw fail("permopen", { since: perms[perms.length - 1].out });
       tx.set(ref, {
-        out: now.hm, outAt: FieldValue.serverTimestamp(), outGeo: geo, outNet: netRec, outBy: "self",
+        out: now.hm, outAt: FieldValue.serverTimestamp(), outGeo: geo, outNet: netRec, outBy: "self", outVia: via, outBranch: br.id,
         outShift: shift.out,
       }, { merge: true });
     }
