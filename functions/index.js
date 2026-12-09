@@ -1,27 +1,31 @@
 /**
- * Vignesh Hospital Attendance — automatic WhatsApp reminders
+ * Vignesh Hospital Attendance — server code
  *
- * Runs every minute (Asia/Kolkata). For every staff member it works out the
- * IN / OUT time the same way the web page does:
- *   branch timing ON  -> that branch's IN/OUT time
- *   branch timing OFF -> common default time (config/main start / end)
- * When a reminder is due it sends the staff member's personal attendance link
- * on WhatsApp (WhatsApp Cloud API template message) and records it in the
- * "remind" collection, so the admin page shows "Sent" and nothing is sent twice.
+ * 1. attendance (callable)   — the ONLY way staff can mark IN / OUT. Checks, on the server:
+ *      - the staff link is locked to one phone (first phone that opens it)
+ *      - the phone is on a branch Wi-Fi (public IP of the request matches the branch's registered IP)
+ *      - the phone's GPS is inside the branch radius, with good accuracy
+ *      - the time window (IN opens N min before the branch IN time, closes M min after)
+ *      - one IN and one OUT per day
+ *    and records the time from the server clock (India time), never the phone's clock.
+ * 2. registerWifi (callable) — admin, standing at a branch on its Wi-Fi, saves that Wi-Fi's public IP.
+ * 3. attendanceReminders (scheduled) — automatic WhatsApp reminders.
  *
- * Secrets (set once):
+ * Secrets for WhatsApp (set once):
  *   firebase functions:secrets:set WA_TOKEN      (WhatsApp Cloud API permanent token)
  *   firebase functions:secrets:set WA_PHONE_ID   (WhatsApp phone number ID)
  */
 const { onSchedule } = require("firebase-functions/v2/scheduler");
+const { onCall, HttpsError } = require("firebase-functions/v2/https");
 const { defineSecret, defineString } = require("firebase-functions/params");
 const { initializeApp } = require("firebase-admin/app");
-const { getFirestore } = require("firebase-admin/firestore");
+const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const logger = require("firebase-functions/logger");
 
 initializeApp();
 const db = getFirestore();
 
+const REGION = "asia-south1";
 const WA_TOKEN = defineSecret("WA_TOKEN");
 const WA_PHONE_ID = defineSecret("WA_PHONE_ID");
 const TEMPLATE_LANG = defineString("TEMPLATE_LANG", { default: "en" }); // language code of the approved template
@@ -30,6 +34,7 @@ const LATE_WINDOW_MIN = 60; // do not send a reminder more than 60 min after it 
 
 const pad = (n) => String(n).padStart(2, "0");
 const toMin = (t) => { const [h, m] = String(t).split(":").map(Number); return h * 60 + m; };
+const fromMin = (x) => { x = ((x % 1440) + 1440) % 1440; return `${pad(Math.floor(x / 60))}:${pad(x % 60)}`; };
 const t12 = (t) => { let [h, m] = t.split(":").map(Number); const ap = h < 12 ? "AM" : "PM"; h = h % 12 || 12; return `${h}:${pad(m)} ${ap}`; };
 
 /** Current date / time in India, independent of the server clock's zone. */
@@ -48,17 +53,197 @@ function shiftFor(staff, cfg) {
   const b = (cfg.branches || []).find((x) => x.id === staff.branch);
   const on = !!(b && b.timeOn && b.inTime && b.outTime);
   return {
-    in: on ? b.inTime : cfg.start || "09:00",
-    out: on ? b.outTime : cfg.end || "17:00",
+    in: on ? b.inTime : cfg.start || "10:00",
+    out: on ? b.outTime : cfg.end || "20:30",
     branchName: b ? b.name : "",
   };
 }
 
 function phoneE164(p) {
   let d = String(p || "").replace(/\D/g, "");
+  if (d.length === 11 && d[0] === "0") d = d.slice(1); // 098765 43210 -> 9876543210
   if (d.length === 10) d = "91" + d;
   return d;
 }
+
+/* ------------------------------------------------------------------ */
+/* Attendance checks                                                   */
+/* ------------------------------------------------------------------ */
+
+const num = (v, d) => (v === "" || v === null || v === undefined || !Number.isFinite(Number(v)) ? d : Number(v));
+const bool = (v, d) => (typeof v === "boolean" ? v : d);
+/** Attendance rules from config/main, with safe defaults. */
+const rulesOf = (cfg) => ({
+  earlyMin: num(cfg.earlyMin, 15),  // IN opens this many minutes before the IN time
+  inCutoff: num(cfg.inCutoff, 120), // IN closes this many minutes after the IN time
+  maxAcc: num(cfg.maxAcc, 100),     // reject GPS readings less accurate than this (metres)
+  reqWifi: bool(cfg.reqWifi, true),
+  reqGps: bool(cfg.reqGps, true),
+  homeOnly: bool(cfg.homeOnly, false),
+});
+
+function distM(a, b, c, d) {
+  const R = 6371000, r = (x) => (x * Math.PI) / 180, dl = r(c - a), dn = r(d - b);
+  const h = Math.sin(dl / 2) ** 2 + Math.cos(r(a)) * Math.cos(r(c)) * Math.sin(dn / 2) ** 2;
+  return Math.round(2 * R * Math.asin(Math.sqrt(h)));
+}
+const nearest = (brs, lat, lng) =>
+  brs.reduce((best, b) => { const d = distM(b.lat, b.lng, lat, lng); return !best || d < best.d ? { b, d } : best; }, null)?.b || null;
+
+/**
+ * Public IP of the phone. Behind Google's front end the real client address is the LAST
+ * entry of X-Forwarded-For (anything before it could be sent by the client itself).
+ */
+function clientIp(req) {
+  const xff = String(req?.headers?.["x-forwarded-for"] || "").split(",").map((s) => s.trim()).filter(Boolean);
+  return xff.length ? xff[xff.length - 1] : String(req?.ip || req?.socket?.remoteAddress || "");
+}
+
+/** Network key: IPv4 address as-is, IPv6 reduced to its /64 network (phones rotate the rest). */
+function netKey(ip) {
+  ip = String(ip || "").trim().toLowerCase().split("%")[0];
+  const v4 = ip.match(/^(?:::ffff:)?(\d{1,3}(?:\.\d{1,3}){3})$/);
+  if (v4) return v4[1];
+  if (!ip.includes(":")) return "";
+  const [head, tail] = ip.split("::");
+  const h = head ? head.split(":") : [];
+  const t = tail !== undefined && tail ? tail.split(":") : [];
+  const groups = ip.includes("::") ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill("0"), ...t] : h;
+  if (groups.length !== 8 || groups.some((g) => !/^[0-9a-f]{1,4}$/.test(g))) return "";
+  return groups.slice(0, 4).map((g) => parseInt(g, 16).toString(16)).join(":") + "::/64";
+}
+
+/** Stop with a reason code the web page turns into a Tamil / English message. */
+const fail = (reason, extra = {}) => new HttpsError("failed-precondition", reason, { reason, ...extra });
+
+async function isAdminUid(uid) {
+  if (!uid) return false;
+  return (await db.collection("admins").doc(uid).get()).exists;
+}
+
+/** Lock a staff link to the first phone that uses it. The admin can reset it (deletes devices/{sid}). */
+async function bindDevice(sid, device) {
+  if (typeof device !== "string" || !/^[a-f0-9]{32}$/.test(device)) throw fail("device");
+  const ref = db.collection("devices").doc(sid);
+  await db.runTransaction(async (tx) => {
+    const d = await tx.get(ref);
+    if (!d.exists) tx.set(ref, { key: device, at: FieldValue.serverTimestamp() });
+    else if (d.data().key !== device) throw fail("device");
+  });
+}
+
+exports.attendance = onCall({ region: REGION }, async (request) => {
+  const { action, sid, device } = request.data || {};
+  const lat = Number(request.data?.lat), lng = Number(request.data?.lng), acc = Math.round(Number(request.data?.acc));
+  if (typeof sid !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(sid)) throw fail("nostaff");
+
+  const [staffSnap, cfgSnap] = await Promise.all([
+    db.collection("staff").doc(sid).get(),
+    db.collection("config").doc("main").get(),
+  ]);
+  if (!staffSnap.exists) throw fail("nostaff");
+  const s = staffSnap.data(), cfg = cfgSnap.exists ? cfgSnap.data() : {}, R = rulesOf(cfg);
+  const now = nowIST(), nowMin = toMin(now.hm);
+
+  // An admin opening a staff link (e.g. "Open link" in the admin page) only previews it:
+  // the phone is not locked and nothing can be marked.
+  const preview = await isAdminUid(request.auth?.uid);
+
+  if (action === "hello") {
+    if (!preview) await bindDevice(sid, device);
+    return { name: s.name, date: now.date, needGps: R.reqGps, preview };
+  }
+  if (action !== "in" && action !== "out") throw new HttpsError("invalid-argument", "action");
+  if (preview) throw fail("admin");
+  await bindDevice(sid, device);
+
+  const brs = (cfg.branches || []).filter((b) => Number.isFinite(b.lat) && Number.isFinite(b.lng));
+  if (!brs.length) throw fail("nobranch");
+  const hasPos = Number.isFinite(lat) && Number.isFinite(lng);
+
+  // 1. Branch Wi-Fi: the request must come from a branch's registered public IP.
+  const ip = clientIp(request.rawRequest), net = netKey(ip);
+  const onWifi = net ? brs.filter((b) => (b.wifi || []).includes(net)) : [];
+  if (R.reqWifi && !onWifi.length) throw fail("wifi", { ip });
+  let br = onWifi.length > 1 && hasPos ? nearest(onWifi, lat, lng) : onWifi[0] || null;
+
+  // 2. GPS: good accuracy and inside the radius of that branch (or the nearest one if Wi-Fi is off).
+  let geo = null;
+  if (R.reqGps && !hasPos) throw fail("nogps");
+  if (hasPos) {
+    const a = Number.isFinite(acc) ? acc : 9999;
+    const target = br || nearest(brs, lat, lng);
+    const dist = distM(target.lat, target.lng, lat, lng);
+    const radius = Number(target.radius) || 50;
+    geo = { lat, lng, acc: a, dist, inside: dist <= radius, branch: target.id, bname: target.name };
+    if (R.reqGps) {
+      if (a > R.maxAcc) throw fail("weak", { acc: a });
+      if (!geo.inside) throw fail("far", { dist, bname: target.name });
+    }
+    if (!br) br = target;
+  }
+  if (!br) br = brs.find((b) => b.id === s.branch) || brs[0]; // only if both checks are switched off
+
+  // 3. Home branch only (optional).
+  if (R.homeOnly && br.id !== s.branch) throw fail("home");
+
+  // 4. Time window, from the server clock.
+  const shift = shiftFor(s, cfg);
+  if (action === "in") {
+    const inMin = toMin(shift.in);
+    if (nowMin < inMin - R.earlyMin) throw fail("early", { opens: fromMin(inMin - R.earlyMin) });
+    if (nowMin > inMin + R.inCutoff) throw fail("closed");
+  }
+
+  // 5. Save once — one IN and one OUT per staff per day.
+  const ref = db.collection("att").doc(`${now.date}_${sid}`);
+  const netRec = { ip, net, branch: onWifi.length ? br.id : "" };
+  return db.runTransaction(async (tx) => {
+    const cur = (await tx.get(ref)).data() || {};
+    if (cur.leave) throw fail("leave");
+    if (action === "in") {
+      if (cur.in) throw fail("donein");
+      tx.set(ref, {
+        sid, name: s.name, date: now.date, month: now.date.slice(0, 7),
+        in: now.hm, inAt: FieldValue.serverTimestamp(), inGeo: geo, inNet: netRec, inBy: "self",
+        inShift: shift.in, // saved so "Late" stays correct even if the branch time changes later
+      }, { merge: true });
+    } else {
+      if (!cur.in) throw fail("noin");
+      if (cur.out) throw fail("doneout");
+      tx.set(ref, {
+        out: now.hm, outAt: FieldValue.serverTimestamp(), outGeo: geo, outNet: netRec, outBy: "self",
+        outShift: shift.out,
+      }, { merge: true });
+    }
+    logger.info(`${action} ${s.name} @ ${br.name} ${now.hm} ip=${ip}`);
+    return { ok: true, kind: action, time: now.hm, bname: br.name, dist: geo ? geo.dist : null };
+  });
+});
+
+/** Admin only: save the public IP of the Wi-Fi the admin is connected to, for one branch. */
+exports.registerWifi = onCall({ region: REGION }, async (request) => {
+  if (!(await isAdminUid(request.auth?.uid))) throw new HttpsError("permission-denied", "Admin only");
+  const branch = request.data?.branch;
+  const ip = clientIp(request.rawRequest), net = netKey(ip);
+  logger.info("registerWifi", { branch, ip, net, xff: request.rawRequest?.headers?.["x-forwarded-for"] });
+  if (!net) throw new HttpsError("failed-precondition", `Could not read the network address (${ip || "empty"})`);
+  const ref = db.collection("config").doc("main");
+  return db.runTransaction(async (tx) => {
+    const cfg = (await tx.get(ref)).data() || {};
+    const brs = cfg.branches || [];
+    const b = brs.find((x) => x.id === branch);
+    if (!b) throw new HttpsError("not-found", "Branch not found");
+    b.wifi = [...(b.wifi || []).filter((x) => x !== net), net].slice(-5); // keep the 5 most recent
+    tx.set(ref, { branches: brs }, { merge: true });
+    const others = brs.filter((x) => x.id !== b.id && (x.wifi || []).includes(net)).map((x) => x.name);
+    return { ip, net, bname: b.name, others };
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* Automatic WhatsApp reminders                                        */
+/* ------------------------------------------------------------------ */
 
 async function sendTemplate({ to, template, params, token, phoneId }) {
   const res = await fetch(`https://graph.facebook.com/v20.0/${phoneId}/messages`, {
@@ -81,7 +266,7 @@ async function sendTemplate({ to, template, params, token, phoneId }) {
 }
 
 exports.attendanceReminders = onSchedule(
-  { schedule: "every 1 minutes", timeZone: "Asia/Kolkata", region: "asia-south1", secrets: [WA_TOKEN, WA_PHONE_ID] },
+  { schedule: "every 1 minutes", timeZone: "Asia/Kolkata", region: REGION, secrets: [WA_TOKEN, WA_PHONE_ID] },
   async () => {
     const cfgSnap = await db.collection("config").doc("main").get();
     const cfg = cfgSnap.exists ? cfgSnap.data() : {};
@@ -89,10 +274,13 @@ exports.attendanceReminders = onSchedule(
 
     const { date, hm, weekday } = nowIST();
     if (SKIP_SUNDAY.value() === "true" && weekday === "Sun") return;
-    if (!cfg.url) { logger.warn("config.main.url (app link) is empty — set it in the admin page"); return; }
+    if (!/^https:\/\/(?!localhost|127\.|0\.0\.0\.0)/i.test(String(cfg.url || ""))) {
+      logger.warn("config.main.url (app link) is empty or not a public https link — set it in the admin page");
+      return;
+    }
 
     const nowMin = toMin(hm);
-    const before = Number(cfg.before) || 0;
+    const before = cfg.before === undefined || cfg.before === "" ? 15 : Number(cfg.before) || 0; // default: 15 min before IN and OUT
     const template = cfg.tpl || "attendance_reminder";
     const base = String(cfg.url).split("#")[0];
 

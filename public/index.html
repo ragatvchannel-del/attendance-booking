@@ -17,7 +17,8 @@
   4. Open the page, set hospital location + radius in settings, add staff, send WhatsApp links.
   Branches are added in the page (name + Google Maps link + radius).
   Automatic WhatsApp reminders: see SETUP.md and functions/index.js in the project folder.
-  Firestore rules: only signed-in admins can read/change data; staff can only mark their own IN/OUT.
+  Staff marking goes through the "attendance" Cloud Function: branch Wi-Fi IP + GPS radius + time window
+  + one phone per link + server time. Deploy functions too (see SETUP.md). Admins only can read/change data.
   With FIREBASE_CONFIG empty the page runs as a demo with sample data saved in this browser only.
 -->
 <style>
@@ -30,7 +31,8 @@
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Mukta Malar",system-ui,sans-serif;overflow-x:clip}
-.band{padding:clamp(22px,4vw,48px) max(5vw,16px)}.wrap{max-width:1240px;margin:auto}
+/* full width on every screen: content runs edge to edge with a small side margin (no centred column) */
+.band{padding:clamp(20px,3vw,40px) clamp(14px,2.5vw,40px)}.wrap{width:100%;max-width:none;margin:0}
 h1,h2{margin:0;line-height:1.1;text-wrap:balance}h2{font-size:24px;margin-bottom:12px}
 button,input,select{font:inherit;font-size:16px;min-height:44px;border-radius:10px}
 button{border:0;background:var(--blue);color:#fff;padding:0 16px;cursor:pointer;font-weight:600}button:disabled{opacity:.55;cursor:default}
@@ -55,11 +57,16 @@ table{width:100%;border-collapse:collapse}th,td{padding:10px 8px;border-bottom:1
 .c{background:rgba(255,255,255,.1);border-radius:14px;padding:14px 16px}
 .c b{display:block;font-size:clamp(30px,5.5vw,50px);line-height:1;font-weight:800;font-variant-numeric:tabular-nums}
 .c.p b{color:#8ff0bd}.c.a b{color:#ffb3a8}.c.l b{color:#ffe08a}.c.g b{color:#bfe0ff}
-@media(max-width:700px){.counts{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.c{padding:10px 12px;font-size:14px}}
+/* tablet: 3 cards on top, the last 2 stretch to fill the second row — no empty gap */
+@media(max-width:900px){.counts{grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}.counts .c{grid-column:span 2}.counts .c:nth-child(n+4){grid-column:span 3}}
+@media(max-width:700px){.counts{gap:8px}.c{padding:10px 12px;font-size:14px}}
+@media(max-width:420px){.counts{grid-template-columns:repeat(2,minmax(0,1fr))}.counts .c,.counts .c:nth-child(n+4){grid-column:auto}.counts .c:first-child{grid-column:1/-1}}
+@media(max-width:600px){.top .filt{width:100%}.top .filt label{flex:1 1 150px}.top .filt select,.top .filt input{width:100%;max-width:none}}
 .filt{display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end}
 .langT,.outBtn{min-height:44px;padding:0 16px;border-radius:99px;font-size:15px}.top .langT,.top .outBtn,#landing .langT{background:rgba(255,255,255,.14);color:#fff;border:1px solid rgba(255,255,255,.45)}
 #landing .langT{width:auto;min-height:44px;font-size:15px;margin-bottom:22px}.ctop{text-align:right;margin:-12px -8px 6px}#pinF .langT{justify-self:end}.top select{background:#fff;color:#10202e;border:0;padding:0 10px;max-width:220px}
-.bstrip{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;margin-top:12px}
+/* auto-fit: the branch cards stretch to fill the whole row (3 branches = 3 equal cards), and stack on phones */
+.bstrip{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px;margin-top:12px}
 .bs{background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.18);border-radius:12px;padding:10px 14px;text-align:left;color:#fff;cursor:pointer;min-height:auto;font-weight:400}
 .bs.on{background:#fff;color:#0b4f8a}.bs b{display:block;font-size:15px}.bs .bar{height:6px;border-radius:3px;background:rgba(255,255,255,.2);margin-top:6px;overflow:hidden}.bs.on .bar{background:#dbe8f4}
 .bs .bt{display:block;font-size:13px;opacity:.8;font-variant-numeric:tabular-nums;margin-top:2px}
@@ -126,33 +133,47 @@ input:disabled{opacity:.6}
     <label>பிரிவு<input id="fDept" placeholder="Nursing / Lab / OP"></label>
     <label>சொந்த பிரான்ச்<select id="fBr"></select></label>
     <button type="submit" id="fSave">சேர்</button>
+    <button type="button" class="ghost hide" id="fCancel">ரத்து</button>
   </form>
   <p class="muted" id="fNote"></p>
 
   <h2 style="margin-top:34px">பிரான்ச்கள்</h2>
   <p class="muted" id="locNote">ஊழியர் எந்த பிரான்ச்சின் சுற்றளவுக்குள் இருக்கிறாரோ அந்த பிரான்ச் பெயருடன் IN/OUT பதிவாகும். எந்த பிரான்ச்சுக்கும் வெளியே இருந்தால் மறுக்கப்படும்.</p>
-  <div class="scroll"><table class="stack" id="brT"><thead><tr><th>பிரான்ச்</th><th>இடம்</th><th>தூரம்</th><th>நேரம்</th><th>ஊழியர்கள்</th><th>செயல்</th></tr></thead><tbody></tbody></table></div>
+  <div class="scroll"><table class="stack" id="brT"><thead><tr><th>பிரான்ச்</th><th>இடம்</th><th>தூரம்</th><th>நேரம்</th><th>Wi-Fi</th><th>ஊழியர்கள்</th><th>செயல்</th></tr></thead><tbody></tbody></table></div>
   <form class="set" id="brF">
     <label>பிரான்ச் பெயர்<input id="bName" required placeholder="எ.கா. Attur"></label>
     <label class="wide">இடம் (Google Maps லிங்க் அல்லது “lat, lng”)<input id="bLoc" required placeholder="11.6643, 78.1460"></label>
-    <label>அனுமதி தூரம் (மீ)<input id="bRad" type="number" min="30" step="10" value="150"></label>
-    <label>IN நேரம்<input id="bIn" type="time" value="09:00"></label>
-    <label>OUT நேரம்<input id="bOut" type="time" value="17:00"></label>
+    <label>அனுமதி தூரம் (மீ)<input id="bRad" type="number" min="30" step="10" value="50"></label>
+    <label>IN நேரம்<input id="bIn" type="time" value="10:00"></label>
+    <label>OUT நேரம்<input id="bOut" type="time" value="20:30"></label>
     <label class="chk"><input id="bOn" type="checkbox"> <span>பிரான்ச் நேரம் ஆன்</span></label>
     <button class="ghost" id="hereBtn" type="button">இப்போதைய இடம்</button>
     <button type="submit" id="bSave">பிரான்ச் சேர்</button>
+    <button type="button" class="ghost hide" id="bCancel">ரத்து</button>
   </form>
 
   <h2 style="margin-top:34px">நேரம் &amp; WhatsApp நினைவூட்டல்</h2>
   <p class="muted" style="margin:0 0 12px">இயல்பு நேரம் பிரான்ச் நேரம் ஆஃப் உள்ள பிரான்ச்களுக்கு மட்டும். ஒரு பிரான்ச்சின் நேரத்தை ஆன் செய்தால், அந்த பிரான்ச் ஊழியர்களுக்கு அதன் IN/OUT நேரத்திலேயே WhatsApp லிங்க் போகும்.</p>
   <div class="set" style="margin-top:0">
-    <label>இயல்பு IN நேரம்<input id="start" type="time" value="09:00"></label>
-    <label>இயல்பு OUT நேரம்<input id="end" type="time" value="17:00"></label>
-    <label>எத்தனை நிமிடம் முன் அனுப்ப<input id="before" type="number" min="0" max="120" step="5" value="0"></label>
+    <label>இயல்பு IN நேரம்<input id="start" type="time" value="10:00"></label>
+    <label>இயல்பு OUT நேரம்<input id="end" type="time" value="20:30"></label>
+    <label>எத்தனை நிமிடம் முன் அனுப்ப<input id="before" type="number" min="0" max="120" step="5" value="15"></label>
     <label>WhatsApp template பெயர்<input id="tpl" placeholder="attendance_reminder"></label>
     <label class="wide">ஆப் லிங்க் (WhatsApp-இல் அனுப்பப்படும்)<input id="appUrl" placeholder="https://..."></label>
     <label class="chk"><input id="auto" type="checkbox"> <span>தானியங்கி அனுப்புதல் ஆன்</span></label>
     <button id="saveSet" type="button">சேமி</button>
+  </div>
+
+  <h2 style="margin-top:34px">வருகைப் பதிவு விதிகள்</h2>
+  <p class="muted" style="margin:0 0 12px">ஊழியர் தங்கள் போனில் பிரான்ச் Wi-Fi-இல் இணைந்து, பிரான்ச் சுற்றளவுக்குள் இருந்தால் மட்டுமே IN/OUT பதிவாகும். ஒவ்வொரு பிரான்ச்சிலும் இருந்து “இங்கு Wi-Fi பதிவு” அழுத்தவும்.</p>
+  <div class="set" style="margin-top:0">
+    <label>IN திறப்பு (நிமிடம் முன்)<input id="earlyMin" type="number" min="0" max="180" step="5" value="15"></label>
+    <label>IN முடிவு (நிமிடம் பின்)<input id="inCutoff" type="number" min="0" max="720" step="15" value="120"></label>
+    <label>GPS அதிகபட்ச பிழை (மீ)<input id="maxAcc" type="number" min="10" max="1000" step="10" value="100"></label>
+    <label class="chk"><input id="reqWifi" type="checkbox" checked> <span>பிரான்ச் Wi-Fi கட்டாயம்</span></label>
+    <label class="chk"><input id="reqGps" type="checkbox" checked> <span>GPS கட்டாயம்</span></label>
+    <label class="chk"><input id="homeOnly" type="checkbox"> <span>சொந்த பிரான்ச்சில் மட்டும்</span></label>
+    <button id="saveRules" type="button">சேமி</button>
   </div>
 </section>
 
@@ -214,10 +235,19 @@ select{border:1px solid var(--line);background:var(--bg);color:var(--ink);paddin
 <script>
 {
 /* ======= CONFIG — fill these for the live hosted version ======= */
-const FIREBASE_CONFIG = null;   // e.g. {apiKey:"...", authDomain:"...", projectId:"...", appId:"..."}
-const APP_URL = "";             // your hosted URL, e.g. "https://vignesh-attendance.web.app"
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyCYcSaS-WIE49S8ZVw66uep_a9_caXB4_Y",
+  authDomain: "attendance-booking-site.firebaseapp.com",
+  projectId: "attendance-booking-site",
+  storageBucket: "attendance-booking-site.firebasestorage.app",
+  messagingSenderId: "391441608835",
+  appId: "1:391441608835:web:d050e248d0d6e9630a2bb6"
+};
+const APP_URL = "https://attendance-booking-site.web.app";   // hosted link sent on WhatsApp
 /* =============================================================== */
-const DEMO = !FIREBASE_CONFIG;
+/* demo = sample data in this browser only. On if FIREBASE_CONFIG is empty, or force it with ?demo in the address
+   (e.g. http://127.0.0.1:5500/public/index.html?demo#admin) to try the UI without touching the live data */
+const DEMO = !FIREBASE_CONFIG || new URLSearchParams(location.search).has('demo');
 const $ = id => document.getElementById(id);
 /* ---------- language: தமிழ் / English ---------- */
 let LANG='ta'; try{ if(localStorage.getItem('vh_lang')==='en') LANG='en'; }catch{}
@@ -257,7 +287,7 @@ const EN = {
  "<span class=\"badge b-l\">அலுவல் விடுப்பு</span>":"<span class=\"badge b-l\">Official leave</span>",
  "<span class=\"badge b-p\">வருகை</span>":"<span class=\"badge b-p\">Present</span>",
  "<span class=\"late\">வேறு பிரான்ச்</span>":"<span class=\"late\">Other branch</span>",
- "<tr><td colspan=\"6\" class=\"muted\">இன்னும் பிரான்ச் இல்லை. கீழே சேர்க்கவும்.</td></tr>":"<tr><td colspan=\"6\" class=\"muted\">No branches yet. Add one below.</td></tr>",
+ "<tr><td colspan=\"7\" class=\"muted\">இன்னும் பிரான்ச் இல்லை. கீழே சேர்க்கவும்.</td></tr>":"<tr><td colspan=\"7\" class=\"muted\">No branches yet. Add one below.</td></tr>",
  "<tr><td colspan=\"6\" class=\"muted\">தரவு இல்லை</td></tr>":"<tr><td colspan=\"6\" class=\"muted\">No data</td></tr>",
  "IN பதிவு செய் (காலை)":"Mark IN (morning)","OUT பதிவு செய் (மாலை)":"Mark OUT (evening)","மின்னஞ்சல் அல்லது கடவுச்சொல் தவறு":"Wrong email or password",
  "இந்தக் கணக்குக்கு அட்மின் அனுமதி இல்லை":"This account does not have admin access","உள்நுழைகிறது…":"Signing in…",
@@ -294,6 +324,32 @@ const EN = {
  "அனுப்பத் தோல்வி":"Send failed","தானியங்கி அனுப்புதல் ஆன்: ஒவ்வொருவரின் IN/OUT நேரம் வந்ததும் server தானாக அவர்களின் WhatsApp-க்கு லிங்க் அனுப்பும்.":"Automatic sending on: at each person's IN/OUT time, the server sends the link to their WhatsApp automatically.","IN இல்லை":"No IN yet","அனுப்ப வேண்டும்":"Due now","அனுப்பப்பட்டது":"Sent","காத்திருக்கிறது":"Scheduled","கையால் அனுப்பு":"Send manually","பதிவானது":"Marked",
  "தானியங்கி அனுப்புதல் ஆஃப். கீழே “கையால் அனுப்பு” பொத்தானைப் பயன்படுத்தவும், அல்லது அமைப்புகளில் ஆன் செய்யவும்.":"Automatic sending is off. Use the “Send manually” buttons below, or turn it on in settings.",
  "தானியங்கி அனுப்புதல் ஆன்: ஒவ்வொருவரின் IN/OUT நேரத்துக்கு ":"Automatic sending on: ",
+ // attendance rules: Wi-Fi + GPS + time window + phone lock
+ "வருகைப் பதிவு விதிகள்":"Attendance rules",
+ "ஊழியர் தங்கள் போனில் பிரான்ச் Wi-Fi-இல் இணைந்து, பிரான்ச் சுற்றளவுக்குள் இருந்தால் மட்டுமே IN/OUT பதிவாகும். ஒவ்வொரு பிரான்ச்சிலும் இருந்து “இங்கு Wi-Fi பதிவு” அழுத்தவும்.":"Staff can mark IN/OUT only from their own phone, connected to the branch Wi-Fi and inside the branch radius. At each branch, tap “Register Wi-Fi here”.",
+ "IN திறப்பு (நிமிடம் முன்)":"IN opens (minutes before)","IN முடிவு (நிமிடம் பின்)":"IN closes (minutes after)","GPS அதிகபட்ச பிழை (மீ)":"Max GPS error (m)",
+ "பிரான்ச் Wi-Fi கட்டாயம்":"Branch Wi-Fi required","GPS கட்டாயம்":"GPS required","சொந்த பிரான்ச்சில் மட்டும்":"Home branch only",
+ "இல்லை":"None","இங்கு Wi-Fi பதிவு":"Register Wi-Fi here","Wi-Fi நீக்கு":"Clear Wi-Fi",
+ "இந்த பிரான்ச் Wi-Fi-இல் உள்ளீர்களா? மீண்டும் அழுத்து":"On this branch's Wi-Fi? Tap again","மற்ற பிரான்ச்சிலும் உள்ளது: ":"Also registered at: ",
+ "Wi-Fi பதிவு host செய்த பதிப்பில் மட்டும் வேலை செய்யும்":"Wi-Fi registration works only in the hosted version",
+ "IN பதிவு":"Mark IN","OUT பதிவு":"Mark OUT","போன் ரீசெட்":"Reset phone","அட்மின் பதிவு":"By admin"," <span class=\"late\">முன்னதாக</span>":" <span class=\"late\">Early</span>",
+ "IN நேரம் (24 மணி, HH:MM)":"IN time (24-hour, HH:MM)","OUT நேரம் (24 மணி, HH:MM)":"OUT time (24-hour, HH:MM)",
+ "நேரம் தவறு — HH:MM வடிவில் தரவும்":"Invalid time — use HH:MM","OUT நேரம் IN நேரத்துக்கு முன் இருக்க முடியாது":"OUT can't be before IN",
+ "போன் ரீசெட் ஆனது — அடுத்து திறக்கும் போன் பூட்டப்படும்":"Phone reset — the next phone that opens the link will be locked",
+ "போன் பூட்டப்பட்டுள்ளது":"Phone locked","அட்மின் முன்னோட்டம்":"Admin preview",
+ "இந்த லிங்க் வேறு போனில் பூட்டப்பட்டுள்ளது. அட்மினிடம் “போன் ரீசெட்” கேட்கவும்.":"This link is locked to another phone. Ask the admin to “Reset phone”.",
+ "இது அட்மின் முன்னோட்டம் — இங்கு பதிவு செய்ய முடியாது. ஊழியர் சார்பாக பதிவு செய்ய அட்மின் பேனலில் “IN பதிவு” பயன்படுத்தவும்.":"This is an admin preview — marking is disabled here. To mark for a staff member, use “Mark IN” in the admin panel.",
+ "பிரான்ச் Wi-Fi-இல் இணைத்த பின் மீண்டும் முயலவும். மொபைல் டேட்டா / வேறு Wi-Fi ஏற்கப்படாது.":"Connect to the branch Wi-Fi and try again. Mobile data or other Wi-Fi is not accepted.",
+ "உங்கள் நெட்வொர்க்: ":"Your network: ",
+ "இடம் தேவை. GPS-ஐ ஆன் செய்து Location அனுமதி தரவும்.":"Location is required. Turn on GPS and allow location access.",
+ "GPS சிக்னல் பலவீனம். ஜன்னல் அருகில் அல்லது வெளியே சென்று மீண்டும் முயலவும்.":"GPS signal is weak. Move near a window or outside and try again.",
+ "உங்கள் சொந்த பிரான்ச்சில் மட்டுமே பதிவு செய்ய முடியும்.":"You can mark only at your home branch.",
+ "IN பதிவு இன்னும் திறக்கவில்லை. திறக்கும் நேரம்: ":"IN is not open yet. Opens at: ",
+ "இன்றைய IN நேரம் முடிந்தது. அட்மினைத் தொடர்பு கொள்ளவும்.":"Today's IN time is over. Please contact the admin.",
+ "ஏற்கனவே பதிவானது":"Already marked","முதலில் IN பதிவு செய்யவும்":"Mark IN first",
+ "இடம் அமைக்கவில்லை — “மாற்று” அழுத்தவும்":"Location not set — tap “Edit”",
+ "ரத்து":"Cancel","இந்த போன் நம்பர் ஏற்கனவே உள்ளது: ":"This phone number already belongs to: ","அனுப்புகிறது…":"Sending…",
+ "<tr><td colspan=\"5\" class=\"muted\">ஞாயிறு — நினைவூட்டல் இல்லை</td></tr>":"<tr><td colspan=\"5\" class=\"muted\">Sunday — no reminders</td></tr>",
 };
 const L = t => LANG==='en' && EN[t]!==undefined ? EN[t] : t;
 const SKIP='#sBtn,#sGeo,#sMsg,#locNote,#bSave,#fSave,#bf,#fBr,#remNote';
@@ -318,17 +374,46 @@ const esc = v => String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>
 const toast = t => { const m=$('msg'); m.textContent=t; m.classList.add('on'); clearTimeout(toast.h); toast.h=setTimeout(()=>m.classList.remove('on'),2600); };
 const fmtDate = s => new Date(s+'T00:00').toLocaleDateString(LANG==='en'?'en-IN':'ta-IN',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
 const distM = (a,b,c,d) => { const R=6371000,r=x=>x*Math.PI/180,dl=r(c-a),dn=r(d-b); const h=Math.sin(dl/2)**2+Math.cos(r(a))*Math.cos(r(c))*Math.sin(dn/2)**2; return Math.round(2*R*Math.asin(Math.sqrt(h))); };
-const SAMPLE_BR = [
-  {id:'main',name:'Main (Salem Town)',lat:11.6643,lng:78.1460,radius:150,timeOn:true,inTime:'09:00',outTime:'17:00'},
-  {id:'hst',name:'Hasthampatti',lat:11.6720,lng:78.1550,radius:150,timeOn:true,inTime:'08:00',outTime:'14:00'},
-  {id:'fls',name:'Fairlands',lat:11.6780,lng:78.1380,radius:150,timeOn:false,inTime:'09:30',outTime:'18:30'},
-  {id:'amp',name:'Ammapet',lat:11.6550,lng:78.1700,radius:150,timeOn:true,inTime:'10:00',outTime:'18:00'},
-  {id:'atr',name:'Attur',lat:11.5960,lng:78.6000,radius:200,timeOn:true,inTime:'08:30',outTime:'16:30'}];
-const DEF_CFG = {start:'09:00', end:'17:00', before:0, tpl:'attendance_reminder', autoSend:false, branches:[], url:APP_URL};
+/* the 3 branches and their timings. The live version creates them automatically (without a location) the first
+   time the admin signs in; set each location with “Edit” → “Use my location” while standing at the branch. */
+const BRANCHES = [
+  {id:'vignesh',name:'Vignesh Hospital',radius:50,timeOn:true,inTime:'10:00',outTime:'20:30'},
+  {id:'ruthra',name:'Ruthra Clinic',radius:50,timeOn:true,inTime:'10:00',outTime:'20:30'},
+  {id:'ragatv',name:'RagaTV Channel',radius:50,timeOn:true,inTime:'10:00',outTime:'19:00'}];
+/* demo only: approximate Salem locations so the sample data works */
+const SAMPLE_BR = BRANCHES.map((b,i)=>({...b,radius:150,lat:[11.6643,11.6720,11.6780][i],lng:[78.1460,78.1550,78.1380][i]}));
+const hasLoc = b => Number.isFinite(b?.lat) && Number.isFinite(b?.lng);
+const DEF_CFG = {start:'10:00', end:'20:30', before:15, tpl:'attendance_reminder', autoSend:false, branches:[], url:APP_URL,
+  earlyMin:15, inCutoff:120, maxAcc:100, reqWifi:true, reqGps:true, homeOnly:false};
+/* reason codes from the server (or the demo) → message in the current language */
+function reasonMsg(r,x={}){
+  switch(r){
+    case 'nostaff': return L('லிங்க் தவறானது');
+    case 'device': return L('இந்த லிங்க் வேறு போனில் பூட்டப்பட்டுள்ளது. அட்மினிடம் “போன் ரீசெட்” கேட்கவும்.');
+    case 'admin': return L('இது அட்மின் முன்னோட்டம் — இங்கு பதிவு செய்ய முடியாது. ஊழியர் சார்பாக பதிவு செய்ய அட்மின் பேனலில் “IN பதிவு” பயன்படுத்தவும்.');
+    case 'wifi': return L('பிரான்ச் Wi-Fi-இல் இணைத்த பின் மீண்டும் முயலவும். மொபைல் டேட்டா / வேறு Wi-Fi ஏற்கப்படாது.')+(x.ip?' ('+L('உங்கள் நெட்வொர்க்: ')+x.ip+')':'');
+    case 'nogps': return L('இடம் தேவை. GPS-ஐ ஆன் செய்து Location அனுமதி தரவும்.');
+    case 'weak': return L('GPS சிக்னல் பலவீனம். ஜன்னல் அருகில் அல்லது வெளியே சென்று மீண்டும் முயலவும்.')+' (±'+x.acc+L(' மீ)');
+    case 'far': return L('✗ நீங்கள் எந்த பிரான்ச் பகுதியிலும் இல்லை. பிரான்ச் வந்த பின் மீண்டும் முயலவும்.')+(x.bname?' ('+x.bname+' — '+km(x.dist)+')':'');
+    case 'home': return L('உங்கள் சொந்த பிரான்ச்சில் மட்டுமே பதிவு செய்ய முடியும்.');
+    case 'early': return L('IN பதிவு இன்னும் திறக்கவில்லை. திறக்கும் நேரம்: ')+t12(x.opens);
+    case 'closed': return L('இன்றைய IN நேரம் முடிந்தது. அட்மினைத் தொடர்பு கொள்ளவும்.');
+    case 'leave': return L('இன்று அலுவல் விடுப்பு');
+    case 'donein': case 'doneout': return L('ஏற்கனவே பதிவானது');
+    case 'noin': return L('முதலில் IN பதிவு செய்யவும்');
+    case 'nobranch': return L('பிரான்ச் அமைக்கப்படவில்லை');
+  }
+  return r;
+}
+const rerr = (reason,details={}) => Object.assign(new Error(reasonMsg(reason,details)),{reason,details});
+/* this phone's secret key — the server locks each staff link to the first phone that opens it */
+const deviceKey = () => { try{ let k=localStorage.getItem('vh_dev');
+  if(!/^[a-f0-9]{32}$/.test(k||'')){ k=[...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,'0')).join(''); localStorage.setItem('vh_dev',k); }
+  return k; }catch{ return ''; } };
 
 /* ---------- storage: local demo or Firebase ---------- */
 function localStore(){
-  const KEY='vh_geo_att_v3'; let S;
+  const KEY='vh_geo_att_v4'; let S;   // v4: 3 branches (Vignesh Hospital, Ruthra Clinic, RagaTV Channel)
   try{ S=JSON.parse(localStorage.getItem(KEY)); }catch{}
   if(!S){ S={staff:{},att:{},rem:{},cfg:{...DEF_CFG,branches:SAMPLE_BR,sample:true,autoSend:true}}; seed(S); }
   S.rem=S.rem||{};
@@ -343,7 +428,19 @@ function localStore(){
     month:(m,cb)=>on(()=>cb(atts().filter(a=>a.month===m))),
     cfg:cb=>on(()=>cb(S.cfg)),
     one:(id,cb)=>on(()=>cb(S.att[id]||null)),
-    getStaff:async id=>S.staff[id]||null,
+    /* demo: same checks as the server except Wi-Fi, phone lock and time window (they need the live server) */
+    hello:async sid=>{ const s=S.staff[sid]; if(!s) throw rerr('nostaff'); return {name:s.name,date:today(),needGps:true,preview:false}; },
+    mark:async (sid,kind,pos)=>{
+      const s=S.staff[sid]; if(!s) throw rerr('nostaff');
+      const g=stamp(pos); if(g.acc>(+cfg.maxAcc||100)) throw rerr('weak',{acc:g.acc}); if(!g.inside) throw rerr('far',{bname:g.bname,dist:g.dist});
+      const d=today(), id=d+'_'+sid, cur=S.att[id]||{}, t=hm(new Date());
+      if(cur.leave) throw rerr('leave');
+      if(kind==='in'){ if(cur.in) throw rerr('donein'); S.att[id]={...cur,sid,name:s.name,date:d,month:d.slice(0,7),in:t,inAt:Date.now(),inGeo:g,inBy:'self',inShift:shiftIn(s)}; }
+      else { if(!cur.in) throw rerr('noin'); if(cur.out) throw rerr('doneout'); S.att[id]={...cur,out:t,outAt:Date.now(),outGeo:g,outBy:'self',outShift:shiftOut(s)}; }
+      save(); return {ok:true,kind,time:t,bname:g.bname,dist:g.dist};
+    },
+    registerWifi:async ()=>{ throw new Error(L('Wi-Fi பதிவு host செய்த பதிப்பில் மட்டும் வேலை செய்யும்')); },
+    resetDevice:async ()=>{},
     addStaff:async (id,s)=>{S.staff[id]=s;save();},
     delStaff:async id=>{delete S.staff[id];save();},
     setAtt:async (id,p)=>{S.att[id]={...(S.att[id]||{}),...p};save();},
@@ -354,31 +451,40 @@ function localStore(){
 }
 function seed(S){
   const d=today(), m=d.slice(0,7), B=Object.fromEntries(SAMPLE_BR.map(b=>[b.id,b]));
-  const ppl=[['k1','Kavitha R','9876500011','Nursing','main'],['m2','Murugan S','9876500022','Lab','main'],['p3','Priya D','9876500033','OP Desk','hst'],['s4','Senthil K','9876500044','Pharmacy','hst'],
-    ['a5','Anitha M','9876500055','Nursing','fls'],['r6','Ravi P','9876500066','Reception','fls'],['d7','Deepa V','9876500077','Nursing','amp'],['g8','Gopal T','9876500088','Lab','atr'],['l9','Lakshmi N','9876500099','OP Desk','atr']];
+  const ppl=[['k1','Kavitha R','9876500011','Nursing','vignesh'],['m2','Murugan S','9876500022','Lab','vignesh'],['p3','Priya D','9876500033','OP Desk','vignesh'],
+    ['s4','Senthil K','9876500044','Pharmacy','ruthra'],['a5','Anitha M','9876500055','Nursing','ruthra'],['g8','Gopal T','9876500088','Reception','ruthra'],
+    ['r6','Ravi P','9876500066','Camera','ragatv'],['d7','Deepa V','9876500077','Editing','ragatv'],['l9','Lakshmi N','9876500099','Anchor','ragatv']];
   ppl.forEach(([id,name,phone,dept,branch])=>S.staff[id]={name,phone,dept,branch,created:Date.now()});
   const g=(bid,o)=>{const b=B[bid];return {lat:b.lat+o,lng:b.lng+o,acc:12,dist:distM(b.lat,b.lng,b.lat+o,b.lng+o),inside:true,branch:bid,bname:b.name};};
   const put=(sid,x)=>S.att[d+'_'+sid]={sid,date:d,month:m,...x};
-  put('k1',{in:'08:52',inGeo:g('main',.0002)}); put('m2',{in:'09:14',inGeo:g('main',.0004)});
-  put('p3',{in:'08:47',inGeo:g('hst',.0003)}); put('s4',{leave:true});
-  put('a5',{in:'08:58',inGeo:g('fls',.0002)}); put('r6',{in:'09:05',inGeo:g('main',.0003)});
-  put('g8',{in:'08:40',inGeo:g('atr',.0005)});
-  S.staff.r6.inTime='09:00'; S.staff.d7.inTime='10:00'; S.staff.d7.outTime='18:00'; S.staff.l9.inTime='08:00'; S.staff.l9.outTime='14:00';
-  ['k1','m2','p3','a5','r6','g8','l9'].forEach(sid=>S.rem[d+'_'+sid+'_in']={sid,date:d,kind:'in',at:S.staff[sid].inTime||'09:00',by:'auto'});
+  put('k1',{in:'09:52',inGeo:g('vignesh',.0002)}); put('m2',{in:'10:14',inGeo:g('vignesh',.0004)});
+  put('p3',{in:'09:47',inGeo:g('vignesh',.0003)}); put('s4',{leave:true});
+  put('a5',{in:'09:58',inGeo:g('ruthra',.0002)}); put('r6',{in:'10:05',inGeo:g('vignesh',.0003)});
+  put('g8',{in:'09:40',inGeo:g('ruthra',.0005)});
+  ['k1','m2','p3','a5','r6','g8','l9'].forEach(sid=>S.rem[d+'_'+sid+'_in']={sid,date:d,kind:'in',at:'09:45',by:'auto'});
 }
 async function fireStore(){
-  for(const f of ['app','auth','firestore']) await new Promise((ok,no)=>{const s=document.createElement('script');s.src=`https://www.gstatic.com/firebasejs/10.12.2/firebase-${f}-compat.js`;s.onload=ok;s.onerror=no;document.head.appendChild(s);});
+  for(const f of ['app','auth','firestore','functions']) await new Promise((ok,no)=>{const s=document.createElement('script');s.src=`https://www.gstatic.com/firebasejs/10.12.2/firebase-${f}-compat.js`;s.onload=ok;s.onerror=no;document.head.appendChild(s);});
   firebase.initializeApp(FIREBASE_CONFIG); const fs=firebase.firestore();
   const list=s=>s.docs.map(d=>({id:d.id,...d.data()})), err=e=>toast(L('பிழை: ')+e.message);
+  const fns=firebase.app().functions('asia-south1');
+  /* wait until a saved admin login is restored, so an admin opening a staff link is seen as a preview
+     (and never locks that staff link to the admin's phone) */
+  const authReady=new Promise(ok=>{ const un=firebase.auth().onAuthStateChanged(()=>{ un(); ok(); }); });
+  const call=async(name,data)=>{ await authReady; try{ return (await fns.httpsCallable(name)(data)).data; }
+    catch(e){ const d=e.details||{}; if(d.reason) throw rerr(d.reason,d); throw e; } };
   return {
     auth:firebase.auth(),
     isAdminUser:async uid=>(await fs.collection('admins').doc(uid).get()).exists,
+    hello:sid=>call('attendance',{action:'hello',sid,device:deviceKey()}),
+    mark:(sid,kind,pos)=>call('attendance',{action:kind,sid,device:deviceKey(),...(pos||{})}),
+    registerWifi:branch=>call('registerWifi',{branch}),
+    resetDevice:sid=>fs.collection('devices').doc(sid).delete(),
     staff:cb=>fs.collection('staff').orderBy('name').onSnapshot(s=>cb(list(s)),err),
     day:(d,cb)=>fs.collection('att').where('date','==',d).onSnapshot(s=>cb(list(s)),err),
     month:(m,cb)=>fs.collection('att').where('month','==',m).onSnapshot(s=>cb(list(s)),err),
     cfg:cb=>fs.collection('config').doc('main').onSnapshot(s=>cb(s.exists?s.data():{}),err),
     one:(id,cb)=>fs.collection('att').doc(id).onSnapshot(s=>cb(s.exists?s.data():null),err),
-    getStaff:async id=>{const s=await fs.collection('staff').doc(id).get();return s.exists?s.data():null;},
     addStaff:(id,s)=>fs.collection('staff').doc(id).set(s),
     delStaff:id=>fs.collection('staff').doc(id).delete(),
     setAtt:(id,p)=>fs.collection('att').doc(id).set(p,{merge:true}),
@@ -399,7 +505,7 @@ function realPos(){
 }
 function demoPos(){
   return new Promise(ok=>{
-    const box=$('dBtns'), brs=cfg.branches||[];
+    const box=$('dBtns'), brs=(cfg.branches||[]).filter(hasLoc);
     box.innerHTML = brs.map((b,i)=>`<button type="button" data-i="${i}">${esc(b.name)}</button>`).join('') + L('<button type="button" class="ghost" data-i="-1">எந்த பிரான்ச்சிலும் இல்லை</button>');
     $('demoLoc').classList.remove('hide');
     box.onclick=e=>{ const b=e.target.closest('button'); if(!b) return; const i=+b.dataset.i; $('demoLoc').classList.add('hide');
@@ -409,9 +515,9 @@ function demoPos(){
 const getPos = () => DEMO ? demoPos() : realPos();
 function stamp(p){
   let best=null;
-  for(const b of cfg.branches||[]){ const dist=distM(b.lat,b.lng,p.lat,p.lng); if(!best||dist<best.dist) best={b,dist}; }
+  for(const b of (cfg.branches||[]).filter(hasLoc)){ const dist=distM(b.lat,b.lng,p.lat,p.lng); if(!best||dist<best.dist) best={b,dist}; }
   if(!best) return {...p,dist:0,inside:false,branch:'',bname:L('பிரான்ச் அமைக்கப்படவில்லை')};
-  const inside = best.dist <= (Number(best.b.radius)||150) + Math.min(p.acc||0,50);
+  const inside = best.dist <= (Number(best.b.radius)||50);   // strict: no extra allowance for GPS error
   return {...p,dist:best.dist,inside,branch:best.b.id,bname:best.b.name};
 }
 const mapUrl = g => 'https://www.google.com/maps?q='+g.lat.toFixed(6)+','+g.lng.toFixed(6);
@@ -426,9 +532,11 @@ let staffById={}, rems=[], unRem;
 const brOf = s => (cfg.branches||[]).find(b=>b.id===s?.branch);
 const brOn = b => !!(b && b.timeOn && b.inTime && b.outTime);   // branch timing switch
 /* staff times come only from their branch: branch timing ON → branch time, OFF → common default time */
-const shiftIn = s => { const b=brOf(s); return brOn(b) ? b.inTime : (cfg.start || '09:00'); };
-const shiftOut = s => { const b=brOf(s); return brOn(b) ? b.outTime : (cfg.end || '17:00'); };
-const isLate = a => !!(a?.in && !a.leave && a.in > shiftIn(staffById[a.sid]));
+const shiftIn = s => { const b=brOf(s); return brOn(b) ? b.inTime : (cfg.start || '10:00'); };
+const shiftOut = s => { const b=brOf(s); return brOn(b) ? b.outTime : (cfg.end || '20:30'); };
+/* Late / Early use the shift time saved WITH the mark, so changing a branch's time later doesn't rewrite history */
+const isLate = a => !!(a?.in && !a.leave && a.in > (a.inShift || shiftIn(staffById[a.sid])));
+const isEarly = (a,s) => !!(a?.out && a.out < (a.outShift || shiftOut(s)));
 const minus = (t,m) => { let [h,mi]=t.split(':').map(Number); let x=(h*60+mi-(+m||0)+1440)%1440; return pad(Math.floor(x/60))+':'+pad(x%60); };
 const appBase = () => {
   const configured=(cfg.url||APP_URL||'').trim();
@@ -442,9 +550,13 @@ const appBase = () => {
 const linkFor = s => appBase() ? appBase()+'#s-'+s.id : '';
 const shareLinkNote = () => L('பகிரக்கூடிய இணைப்புக்கு அமைப்புகளில் பொது HTTPS ஆப் லிங்கைச் சேமிக்கவும்.');
 const brName = id => (cfg.branches||[]).find(b=>b.id===id)?.name || '—';
-const inBranch = (s,a,f) => !f || s.branch===f || a?.inGeo?.branch===f;   // home branch OR checked in there
+const atBranch = a => a?.inNet?.branch || a?.inGeo?.branch || '';           // branch where IN was marked
+const inBranch = (s,a,f) => !f || s.branch===f || atBranch(a)===f;   // home branch OR checked in there
+const netChip = (n,by) => by==='admin' ? `<span class="late">${L('அட்மின் பதிவு')}</span>` : n?.branch ? `<span class="geo">Wi-Fi ✓ ${esc(brName(n.branch))}</span>` : '';
+/* WhatsApp number: 98765 43210 / 098765 43210 / +91 98765 43210 → 919876543210 */
+const waNum = v => { let p=String(v||'').replace(/\D/g,''); if(p.length===11&&p[0]==='0') p=p.slice(1); if(p.length===10) p='91'+p; return p; };
 function waFor(s,kind){
-  let p=String(s.phone).replace(/\D/g,''); if(p.length===10) p='91'+p;
+  const p=waNum(s.phone);
   const link=linkFor(s);
   if(kind){ const t=kind==='in'?t12(shiftIn(s)):t12(shiftOut(s));
     const m = kind==='in' ? `*சேலம் விக்னேஷ் ஹாஸ்பிட்டல்*\n*வருகைப் பதிவு · Attendance*\n\nவணக்கம் ${s.name}! உங்கள் IN நேரம்: *${t}*\nபிரான்ச் வந்ததும் கீழே உள்ள லிங்கைத் திறந்து IN பதிவு செய்யவும்.\n\n*உங்கள் பதிவு லிங்க்:*\n${link}\n\nHello ${s.name}, your IN time is *${t}*. Open the link above when you reach the branch to mark IN.`
@@ -458,7 +570,7 @@ function renderStrip(map){
   const f=$('bf').value;
   $('bstrip').innerHTML = (cfg.branches||[]).map(b=>{
     const tot=staff.filter(s=>s.branch===b.id).length;
-    const here=att.filter(a=>a.in&&!a.leave&&a.inGeo?.branch===b.id).length;
+    const here=att.filter(a=>a.in&&!a.leave&&atBranch(a)===b.id).length;
     const pct=tot?Math.min(100,Math.round(here/tot*100)):0;
     return `<button type="button" class="bs${f===b.id?' on':''}" data-b="${esc(b.id)}"><b>${esc(b.name)}</b><small>${L('இன்று இங்கு வந்தவர்')} ${here} · ${L('இந்த பிரான்ச் ஊழியர்')} ${tot}</small><small class="bt">${brOn(b)?t12(b.inTime)+' – '+t12(b.outTime):L('பொது நேரம்')}</small><div class="bar"><i style="width:${pct}%"></i></div></button>`;
   }).join('');
@@ -469,15 +581,19 @@ function renderAdmin(){
   $('reg').tBodies[0].innerHTML = list.map(s=>{
     const a=map[s.id], st=a?.leave?'l':a?.in?'p':'a'; st==='p'?P++:st==='l'?LV++:A++; if(isLate(a)) T++;
     const badge = st==='p'?L('<span class="badge b-p">வருகை</span>'):st==='l'?L('<span class="badge b-l">அலுவல் விடுப்பு</span>'):L('<span class="badge b-a">வரவில்லை</span>');
-    const other = a?.inGeo?.branch && s.branch && a.inGeo.branch!==s.branch ? L('<span class="late">வேறு பிரான்ச்</span>') : '';
+    const other = atBranch(a) && s.branch && atBranch(a)!==s.branch ? L('<span class="late">வேறு பிரான்ச்</span>') : '';
+    const early = isEarly(a,s) ? L(' <span class="late">முன்னதாக</span>') : '';
     return `<tr><td><b>${esc(s.name)}</b><br><span class="muted">${esc(s.phone)}</span></td><td>${esc(s.dept||'—')}<br><span class="muted">${esc(brName(s.branch))} · ${t12(shiftIn(s))}–${t12(shiftOut(s))}</span></td>
-      <td class="t">${t12(a?.in)}${isLate(a)?L(' <span class="late">தாமதம்</span>'):''}${geoChip(a?.inGeo)}${other}</td>
-      <td class="t">${t12(a?.out)}${geoChip(a?.outGeo)}</td><td>${badge}</td>
+      <td class="t">${t12(a?.in)}${isLate(a)?L(' <span class="late">தாமதம்</span>'):''}${geoChip(a?.inGeo)}${netChip(a?.inNet,a?.inBy)}${other}</td>
+      <td class="t">${t12(a?.out)}${early}${geoChip(a?.outGeo)}${netChip(a?.outNet,a?.outBy)}</td><td>${badge}</td>
       <td><div class="acts"><a href="${esc(waFor(s))}" target="_blank" rel="noopener">WhatsApp</a>
+      ${!a?.leave&&!a?.in?`<button class="ghost" data-min="${esc(s.id)}">${L('IN பதிவு')}</button>`:''}
+      ${!a?.leave&&a?.in&&!a?.out?`<button class="ghost" data-mout="${esc(s.id)}">${L('OUT பதிவு')}</button>`:''}
       <button class="ghost" data-open="${esc(s.id)}">${L('லிங்க் திற')}</button>
       <button class="ghost" data-copy="${esc(s.id)}">${L('காப்பி')}</button>
       <button class="ghost" data-sedit="${esc(s.id)}">${L('மாற்று')}</button>
       <button class="ghost" data-leave="${esc(s.id)}">${a?.leave?L('விடுப்பு நீக்கு'):L('அலுவல் விடுப்பு')}</button>
+      <button class="ghost" data-dev="${esc(s.id)}">${L('போன் ரீசெட்')}</button>
       <button class="ghost" data-del="${esc(s.id)}">${L('நீக்கு')}</button></div></td></tr>`;
   }).join('');
   $('empty').classList.toggle('hide',list.length>0);
@@ -485,10 +601,10 @@ function renderAdmin(){
   renderStrip(map); renderBranches(); renderSum(); renderRem(map);
 }
 function renderRem(map){
-  const d=$('day').value, isToday=d===today(), now=hm(new Date()), f=$('bf').value, before=cfg.before??0;
+  const d=$('day').value, isToday=d===today(), now=hm(new Date()), f=$('bf').value, before=cfg.before??15;
   const sent=Object.fromEntries(rems.map(x=>[x.sid+'_'+x.kind,x]));
-  const rows=[];
-  for(const s of staff){
+  const rows=[], sunday=new Date(d+'T00:00').getDay()===0;   // the server sends no reminders on Sunday
+  for(const s of sunday?[]:staff){
     const a=map[s.id]; if(f && s.branch!==f) continue; if(a?.leave) continue;
     for(const kind of ['in','out']){
       const due=minus(kind==='in'?shiftIn(s):shiftOut(s),before), x=sent[s.id+'_'+kind];
@@ -496,6 +612,7 @@ function renderRem(map){
       if(kind==='in'&&a?.in || kind==='out'&&a?.out){ st=L('பதிவானது'); cls='b-p'; }
       else if(kind==='out'&&!a?.in){ st=L('IN இல்லை'); cls='b-a'; }
       else if(x&&x.status==='failed'){ st=L('அனுப்பத் தோல்வி'); cls='b-f'; }
+      else if(x&&x.status==='sending'){ st=L('அனுப்புகிறது…'); cls='b-w'; }
       else if(x){ st=L('அனுப்பப்பட்டது')+' '+t12(x.at); cls='b-s'; }
       else if(isToday && now>=due){ st=L('அனுப்ப வேண்டும்'); cls='b-d'; }
       else { st=L('காத்திருக்கிறது'); cls='b-w'; }
@@ -506,8 +623,8 @@ function renderRem(map){
   $('remT').tBodies[0].innerHTML = rows.map(r=>`<tr><td><b>${esc(r.s.name)}</b><br><span class="muted">${esc(brName(r.s.branch))}</span></td>
     <td>${r.kind==='in'?'IN':'OUT'} · ${t12(r.kind==='in'?shiftIn(r.s):shiftOut(r.s))}</td><td class="t">${t12(r.due)}</td>
     <td><span class="badge ${r.cls}">${esc(r.st)}</span></td>
-    <td>${r.cls==='b-p'||r.cls==='b-a'?'':`<div class="acts"><a href="${esc(waFor(r.s,r.kind))}" target="_blank" rel="noopener" data-rs="${esc(r.s.id)}" data-rk="${r.kind}">${L('கையால் அனுப்பு')}</a></div>`}</td></tr>`).join('')
-    || L('<tr><td colspan="5" class="muted">இன்று நினைவூட்டல் இல்லை</td></tr>');
+    <td>${r.cls==='b-p'||r.cls==='b-a'||!isToday?'':`<div class="acts"><a href="${esc(waFor(r.s,r.kind))}" target="_blank" rel="noopener" data-rs="${esc(r.s.id)}" data-rk="${r.kind}">${L('கையால் அனுப்பு')}</a></div>`}</td></tr>`).join('')
+    || (sunday ? L('<tr><td colspan="5" class="muted">ஞாயிறு — நினைவூட்டல் இல்லை</td></tr>') : L('<tr><td colspan="5" class="muted">இன்று நினைவூட்டல் இல்லை</td></tr>'));
   $('remNote').textContent = (cfg.autoSend ? (+before ? L('தானியங்கி அனுப்புதல் ஆன்: ஒவ்வொருவரின் IN/OUT நேரத்துக்கு ')+before+L(' நிமிடம் முன் server தானாக WhatsApp லிங்க் அனுப்பும்.') : L('தானியங்கி அனுப்புதல் ஆன்: ஒவ்வொருவரின் IN/OUT நேரம் வந்ததும் server தானாக அவர்களின் WhatsApp-க்கு லிங்க் அனுப்பும்.')) : L('தானியங்கி அனுப்புதல் ஆஃப். கீழே “கையால் அனுப்பு” பொத்தானைப் பயன்படுத்தவும், அல்லது அமைப்புகளில் ஆன் செய்யவும்.'))
     + (DEMO ? L(' டெமோவில் உண்மையான மெசேஜ் போகாது; மாதிரி நிலைகள் மட்டும் காட்டப்படுகின்றன.') : '');
 }
@@ -517,23 +634,29 @@ function renderSum(){
   let work=0; for(let i=1;i<=lastDay;i++) if(new Date(y,mo-1,i).getDay()!==0) work++;
   $('sumB').innerHTML = staff.filter(s=>!f||s.branch===f).map(s=>{
     const mine=monthAtt.filter(a=>a.sid===s.id), p=mine.filter(a=>a.in&&!a.leave).length, l=mine.filter(a=>a.leave).length, late=mine.filter(isLate).length;
-    return `<tr><td>${esc(s.name)}</td><td class="br">${esc(brName(s.branch))}</td><td class="n">${p}</td><td class="n">${l}</td><td class="n">${Math.max(0,work-p-l)}</td><td class="n">${late}</td></tr>`;
+    /* absent counts working days only — a Sunday worked must not cancel out a weekday missed */
+    const wd=a=>new Date(a.date+'T00:00').getDay()!==0, pW=mine.filter(a=>a.in&&!a.leave&&wd(a)).length, lW=mine.filter(a=>a.leave&&wd(a)).length;
+    return `<tr><td>${esc(s.name)}</td><td class="br">${esc(brName(s.branch))}</td><td class="n">${p}</td><td class="n">${l}</td><td class="n">${Math.max(0,work-pW-lW)}</td><td class="n">${late}</td></tr>`;
   }).join('') || L('<tr><td colspan="6" class="muted">தரவு இல்லை</td></tr>');
 }
 const togBtn = b => { const on=brOn(b); return `<button type="button" class="tog" data-tog="${esc(b.id)}" aria-pressed="${on}"><i></i><span>${on?L('ஆன்')+' · '+t12(b.inTime)+' – '+t12(b.outTime):L('ஆஃப் · பொது நேரம்')}</span></button>`; };
 function renderBranches(){
   const brs=cfg.branches||[];
-  $('brT').tBodies[0].innerHTML = brs.map(b=>`<tr><td><b>${esc(b.name)}</b></td><td class="t"><a class="geo" href="${esc(mapUrl(b))}" target="_blank" rel="noopener">${b.lat.toFixed(4)}, ${b.lng.toFixed(4)}</a></td>
-    <td class="t">${esc(b.radius)} ${L('மீ')}</td><td>${togBtn(b)}</td><td>${staff.filter(s=>s.branch===b.id).length}</td>
-    <td><div class="acts"><button class="ghost" data-edit="${esc(b.id)}">${L('மாற்று')}</button><button class="ghost" data-bdel="${esc(b.id)}">${L('நீக்கு')}</button></div></td></tr>`).join('')
-    || L('<tr><td colspan="6" class="muted">இன்னும் பிரான்ச் இல்லை. கீழே சேர்க்கவும்.</td></tr>');
+  $('brT').tBodies[0].innerHTML = brs.map(b=>`<tr><td><b>${esc(b.name)}</b></td><td class="t">${hasLoc(b)?`<a class="geo" href="${esc(mapUrl(b))}" target="_blank" rel="noopener">${b.lat.toFixed(4)}, ${b.lng.toFixed(4)}</a>`:`<span class="late">${L('இடம் அமைக்கவில்லை — “மாற்று” அழுத்தவும்')}</span>`}</td>
+    <td class="t">${esc(b.radius)} ${L('மீ')}</td><td>${togBtn(b)}</td>
+    <td class="t">${(b.wifi||[]).length?b.wifi.map(esc).join('<br>'):`<span class="muted">${L('இல்லை')}</span>`}</td>
+    <td>${staff.filter(s=>s.branch===b.id).length}</td>
+    <td><div class="acts"><button class="ghost" data-edit="${esc(b.id)}">${L('மாற்று')}</button><button class="ghost" data-wifi="${esc(b.id)}">${L('இங்கு Wi-Fi பதிவு')}</button>${(b.wifi||[]).length?`<button class="ghost" data-wclr="${esc(b.id)}">${L('Wi-Fi நீக்கு')}</button>`:''}<button class="ghost" data-bdel="${esc(b.id)}">${L('நீக்கு')}</button></div></td></tr>`).join('')
+    || L('<tr><td colspan="7" class="muted">இன்னும் பிரான்ச் இல்லை. கீழே சேர்க்கவும்.</td></tr>');
 }
 function brTimeLock(){
   const b=(cfg.branches||[]).find(x=>x.id===$('fBr').value);
   $('fNote').textContent = !b ? '' : b.name+' — IN/OUT: '+t12(shiftIn({branch:b.id}))+' – '+t12(shiftOut({branch:b.id}))+' ('+L(brOn(b)?'பிரான்ச் நேரம்':'பொது நேரம்')+')';
 }
 function showCfg(){
-  $('start').value=cfg.start||'09:00'; $('end').value=cfg.end||'17:00'; $('before').value=cfg.before??0; $('tpl').value=cfg.tpl||''; $('auto').checked=!!cfg.autoSend; $('appUrl').value=cfg.url||'';
+  $('start').value=cfg.start||'10:00'; $('end').value=cfg.end||'20:30'; $('before').value=cfg.before??15; $('tpl').value=cfg.tpl||''; $('auto').checked=!!cfg.autoSend; $('appUrl').value=cfg.url||'';
+  $('earlyMin').value=cfg.earlyMin??15; $('inCutoff').value=cfg.inCutoff??120; $('maxAcc').value=cfg.maxAcc??100;
+  $('reqWifi').checked=cfg.reqWifi!==false; $('reqGps').checked=cfg.reqGps!==false; $('homeOnly').checked=!!cfg.homeOnly;
   const opts=(cfg.branches||[]).map(b=>`<option value="${esc(b.id)}">${esc(b.name)}</option>`).join('');
   const fv=$('bf').value, hv=$('fBr').value;
   $('bf').innerHTML=L('<option value="">எல்லா பிரான்ச்களும்</option>')+opts; $('bf').value=fv;
@@ -551,8 +674,22 @@ $('reg').addEventListener('click',async e=>{
   if(wa&&!appBase()){ e.preventDefault(); toast(shareLinkNote()); return; }
   const b=e.target.closest('button'); if(!b) return; const k=b.dataset;
   if(k.open){ go('s-'+k.open); }
-  if(k.sedit){ const s=staffById[k.sedit]; sEditId=s.id; $('fName').value=s.name; $('fPhone').value=s.phone; $('fDept').value=s.dept||''; $('fBr').value=s.branch||''; brTimeLock(); $('fSave').textContent=L('மாற்றத்தைச் சேமி'); $('staffSec').scrollIntoView({behavior:'smooth'}); $('fName').focus({preventScroll:true}); }
+  if(k.sedit){ const s=staffById[k.sedit]; sEditId=s.id; $('fName').value=s.name; $('fPhone').value=s.phone; $('fDept').value=s.dept||''; $('fBr').value=s.branch||''; brTimeLock(); $('fSave').textContent=L('மாற்றத்தைச் சேமி'); $('fCancel').classList.remove('hide'); $('staffSec').scrollIntoView({behavior:'smooth'}); $('fName').focus({preventScroll:true}); }
   if(k.copy){ if(!appBase()) return toast(shareLinkNote()); const s=staff.find(x=>x.id===k.copy); try{await navigator.clipboard.writeText(linkFor(s));toast(L('லிங்க் காப்பி ஆனது'));}catch{toast(linkFor(s));} }
+  if(k.min||k.mout){   /* admin manual mark — for a dead phone, GPS failure, router down… recorded as "By admin" */
+    const sid=k.min||k.mout, kind=k.min?'in':'out', s=staffById[sid], d=$('day').value, cur=att.find(a=>a.sid===sid);
+    const def=d===today()?hm(new Date()):(kind==='in'?shiftIn(s):shiftOut(s));
+    const t=(prompt(L(kind==='in'?'IN நேரம் (24 மணி, HH:MM)':'OUT நேரம் (24 மணி, HH:MM)'),def)||'').trim();
+    if(!t) return;
+    if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(t)) return toast(L('நேரம் தவறு — HH:MM வடிவில் தரவும்'));
+    if(kind==='out'&&cur?.in&&t<cur.in) return toast(L('OUT நேரம் IN நேரத்துக்கு முன் இருக்க முடியாது'));
+    await store.setAtt(d+'_'+sid, kind==='in'?{sid,name:s.name,date:d,month:d.slice(0,7),in:t,inAt:Date.now(),inBy:'admin',inShift:shiftIn(s)}:{out:t,outAt:Date.now(),outBy:'admin',outShift:shiftOut(s)})
+      .then(()=>toast(s.name+' — '+kind.toUpperCase()+' '+t12(t))).catch(er=>toast(er.message));
+  }
+  if(k.dev){
+    if(k.sure){ delete k.sure; b.textContent=L('போன் ரீசெட்'); await store.resetDevice(k.dev).then(()=>toast(L('போன் ரீசெட் ஆனது — அடுத்து திறக்கும் போன் பூட்டப்படும்'))).catch(er=>toast(er.message)); }
+    else { k.sure='1'; b.textContent=L('உறுதியா? மீண்டும் அழுத்து'); setTimeout(()=>{delete k.sure;b.textContent=L('போன் ரீசெட்');},3000); }
+  }
   if(k.leave){ const d=$('day').value, cur=att.find(a=>a.sid===k.leave); await store.setAtt(d+'_'+k.leave,{sid:k.leave,date:d,month:d.slice(0,7),leave:!cur?.leave}).catch(er=>toast(er.message)); }
   if(k.del){
     if(k.sure) await store.delStaff(k.del).catch(er=>toast(er.message));
@@ -566,18 +703,37 @@ $('fBr').onchange=()=>brTimeLock();
 $('addF').addEventListener('submit',async e=>{
   e.preventDefault();
   const name=$('fName').value.trim(), phone=$('fPhone').value.replace(/[^\d+]/g,''), dept=$('fDept').value.trim(), branch=$('fBr').value;
-  if(phone.replace(/\D/g,'').length<10) return toast(L('சரியான போன் நம்பர் தரவும்'));
+  const wa=waNum(phone);
+  if(wa.length<11||wa.length>15) return toast(L('சரியான போன் நம்பர் தரவும்'));
   if(!branch) return toast(L('முதலில் ஒரு பிரான்ச் சேர்க்கவும்'));
+  const dup=staff.find(x=>x.id!==sEditId&&waNum(x.phone)===wa);
+  if(dup) return toast(L('இந்த போன் நம்பர் ஏற்கனவே உள்ளது: ')+dup.name);
   const id=sEditId||Math.random().toString(36).slice(2,10), old=staffById[id];
-  await store.addStaff(id,{name,phone,dept,branch,inTime:shiftIn({branch}),outTime:shiftOut({branch}),created:old?.created||Date.now()}).then(()=>{$('fName').value=$('fPhone').value=$('fDept').value='';toast(name+L(sEditId?' சேமிக்கப்பட்டது':' சேர்க்கப்பட்டார்'));sEditId=null;$('fSave').textContent=L('சேர்');}).catch(er=>toast(er.message));
+  await store.addStaff(id,{name,phone,dept,branch,inTime:shiftIn({branch}),outTime:shiftOut({branch}),created:old?.created||Date.now()}).then(()=>{toast(name+L(sEditId?' சேமிக்கப்பட்டது':' சேர்க்கப்பட்டார்'));endSEdit();}).catch(er=>toast(er.message));
 });
 let editId=null, sEditId=null;
+/* leave edit mode — without this, "Edit" then typing a new person would overwrite the edited one */
+const endSEdit=()=>{ sEditId=null; $('fName').value=$('fPhone').value=$('fDept').value=''; $('fSave').textContent=L('சேர்'); $('fCancel').classList.add('hide'); };
+const endBEdit=()=>{ editId=null; $('brF').reset(); $('bRad').value=50; $('bSave').textContent=L('பிரான்ச் சேர்'); $('bCancel').classList.add('hide'); };
+$('fCancel').onclick=endSEdit; $('bCancel').onclick=endBEdit;
 $('brT').addEventListener('click',async e=>{
   const b=e.target.closest('button'); if(!b) return; const k=b.dataset, brs=cfg.branches||[];
   if(k.tog){ const x=brs.find(r=>r.id===k.tog); if(!x) return;
     if(!x.inTime||!x.outTime){ toast(L('முதலில் “மாற்று” அழுத்தி இந்த பிரான்ச்சின் IN/OUT நேரம் அமைக்கவும்')); return; }
     const on=!x.timeOn; await saveBranches(brs.map(r=>r.id===x.id?{...r,timeOn:on}:r)).then(()=>toast(x.name+' — '+L(on?'பிரான்ச் நேரம் ஆன்':'பிரான்ச் நேரம் ஆஃப்'))).catch(er=>toast(er.message)); return; }
-  if(k.edit){ const x=brs.find(r=>r.id===k.edit); editId=x.id; $('bName').value=x.name; $('bLoc').value=x.lat.toFixed(6)+', '+x.lng.toFixed(6); $('bRad').value=x.radius; $('bIn').value=x.inTime||cfg.start||'09:00'; $('bOut').value=x.outTime||cfg.end||'17:00'; $('bOn').checked=!!x.timeOn; $('bSave').textContent=L('மாற்றத்தைச் சேமி'); $('bName').focus(); }
+  if(k.edit){ const x=brs.find(r=>r.id===k.edit); editId=x.id; $('bName').value=x.name; $('bLoc').value=hasLoc(x)?x.lat.toFixed(6)+', '+x.lng.toFixed(6):''; $('bRad').value=x.radius; $('bIn').value=x.inTime||cfg.start||'10:00'; $('bOut').value=x.outTime||cfg.end||'20:30'; $('bOn').checked=!!x.timeOn; $('bSave').textContent=L('மாற்றத்தைச் சேமி'); $('bCancel').classList.remove('hide'); $('bName').focus(); }
+  if(k.wifi){   /* admin stands at the branch, on its Wi-Fi, and saves that Wi-Fi's public IP */
+    if(!k.sure){ k.sure='1'; b.textContent=L('இந்த பிரான்ச் Wi-Fi-இல் உள்ளீர்களா? மீண்டும் அழுத்து'); setTimeout(()=>{delete k.sure;b.textContent=L('இங்கு Wi-Fi பதிவு');},4000); return; }
+    delete k.sure; b.disabled=true;
+    try{ const r=await store.registerWifi(k.wifi); toast(r.bname+' — Wi-Fi: '+r.ip+(r.others?.length?' ⚠ '+L('மற்ற பிரான்ச்சிலும் உள்ளது: ')+r.others.join(', '):'')); }
+    catch(er){ toast(er.message); }
+    b.disabled=false; b.textContent=L('இங்கு Wi-Fi பதிவு'); return;
+  }
+  if(k.wclr){
+    if(k.sure) await saveBranches(brs.map(r=>r.id===k.wclr?{...r,wifi:[]}:r)).catch(er=>toast(er.message));
+    else { k.sure='1'; b.textContent=L('உறுதியா?'); setTimeout(()=>{delete k.sure;b.textContent=L('Wi-Fi நீக்கு');},3000); }
+    return;
+  }
   if(k.bdel){
     if(staff.some(s=>s.branch===k.bdel)) return toast(L('இந்த பிரான்ச்சில் ஊழியர்கள் உள்ளனர். முதலில் அவர்களை நீக்கவும்.'));
     if(k.sure) await store.setCfg({branches:brs.filter(r=>r.id!==k.bdel)}).catch(er=>toast(er.message));
@@ -591,24 +747,30 @@ async function saveBranches(brs){
 }
 async function syncStaff(brs,start,end){
   const jobs=[];
-  for(const s of staff){ const b=brs.find(x=>x.id===s.branch), on=brOn(b), i=on?b.inTime:(start||'09:00'), o=on?b.outTime:(end||'17:00');
+  for(const s of staff){ const b=brs.find(x=>x.id===s.branch), on=brOn(b), i=on?b.inTime:(start||'10:00'), o=on?b.outTime:(end||'20:30');
     if(s.inTime!==i||s.outTime!==o){ const {id,...r}=s; jobs.push(store.addStaff(id,{...r,inTime:i,outTime:o})); } }
   await Promise.all(jobs);
 }
 $('brF').addEventListener('submit',async e=>{
   e.preventDefault();
-  const v=$('bLoc').value, mm=v.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/)||v.match(/(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
+  const v=$('bLoc').value, mm=v.match(/!3d(-?\d+\.\d+)!4d(-?\d+\.\d+)/)||v.match(/@(-?\d+\.\d+),(-?\d+\.\d+)/)||v.match(   /* !3d!4d = the place pin (exact); @ = map centre *//(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)/);
   if(!mm) return toast(L('இடம் புரியவில்லை. “11.66, 78.14” வடிவில் அல்லது முழு Google Maps லிங்க் ஒட்டவும்.'));
-  const rec={id:editId||Math.random().toString(36).slice(2,8),name:$('bName').value.trim(),lat:+mm[1],lng:+mm[2],radius:Math.max(30,+$('bRad').value||150),inTime:$('bIn').value||'',outTime:$('bOut').value||'',timeOn:$('bOn').checked&&!!$('bIn').value&&!!$('bOut').value};
+  const prev=(cfg.branches||[]).find(r=>r.id===editId);
+  const rec={id:editId||Math.random().toString(36).slice(2,8),name:$('bName').value.trim(),lat:+mm[1],lng:+mm[2],radius:Math.max(30,+$('bRad').value||50),wifi:prev?.wifi||[],inTime:$('bIn').value||'',outTime:$('bOut').value||'',timeOn:$('bOn').checked&&!!$('bIn').value&&!!$('bOut').value};
   const brs=(cfg.branches||[]).filter(r=>r.id!==rec.id); const idx=(cfg.branches||[]).findIndex(r=>r.id===rec.id);
   idx<0?brs.push(rec):brs.splice(idx,0,rec);
-  await saveBranches(brs).then(()=>{toast(rec.name+L(' சேமிக்கப்பட்டது'));e.target.reset();$('bRad').value=150;editId=null;$('bSave').textContent=L('பிரான்ச் சேர்');}).catch(er=>toast(er.message));
+  await saveBranches(brs).then(()=>{toast(rec.name+L(' சேமிக்கப்பட்டது'));endBEdit();}).catch(er=>toast(er.message));
 });
 $('hereBtn').onclick=async()=>{
   if(DEMO) return toast(L('host செய்த பதிப்பில் இது பிரான்ச்சில் நிற்கும் உங்கள் போனின் இடத்தை எடுக்கும்'));
   try{ const p=await realPos(); $('bLoc').value=p.lat.toFixed(6)+', '+p.lng.toFixed(6); toast(L('இடம் கிடைத்தது (±')+p.acc+L(' மீ)')); }catch(er){ toast(er.message); }
 };
-$('saveSet').onclick=async()=>{ await store.setCfg({start:$('start').value,end:$('end').value,before:Math.max(0,+$('before').value||0),tpl:$('tpl').value.trim()||'attendance_reminder',autoSend:$('auto').checked,url:$('appUrl').value.trim()}).then(()=>syncStaff(cfg.branches||[],$('start').value,$('end').value)).then(()=>toast(L('சேமிக்கப்பட்டது'))).catch(er=>toast(er.message)); };
+$('saveSet').onclick=$('saveRules').onclick=async()=>{
+  const u=$('appUrl').value.trim();   // the link staff receive must be a public https address
+  if(u){ let ok=false; try{ const x=new URL(u); ok=x.protocol==='https:'&&!['localhost','127.0.0.1','::1','0.0.0.0'].includes(x.hostname); }catch{} if(!ok) return toast(shareLinkNote()); }
+  await store.setCfg({start:$('start').value,end:$('end').value,before:Math.max(0,+$('before').value||0),tpl:$('tpl').value.trim()||'attendance_reminder',autoSend:$('auto').checked,url:$('appUrl').value.trim(),
+    earlyMin:Math.max(0,+$('earlyMin').value||0),inCutoff:Math.max(0,+$('inCutoff').value||0),maxAcc:Math.max(10,+$('maxAcc').value||100),
+    reqWifi:$('reqWifi').checked,reqGps:$('reqGps').checked,homeOnly:$('homeOnly').checked}).then(()=>syncStaff(cfg.branches||[],$('start').value,$('end').value)).then(()=>toast(L('சேமிக்கப்பட்டது'))).catch(er=>toast(er.message)); };
 $('day').onchange=()=>{ if(store){ subDay(); subRem(); } }; $('mon').onchange=()=>store&&subMon();
 
 /* ---------- staff check-in ---------- */
@@ -616,30 +778,37 @@ async function staffMode(){
   ['adminTop','admin','staffSec','sumSec'].forEach(i=>$(i).classList.add('hide')); $('staffView').classList.remove('hide');
   if(DEMO){ const bl=$('backLink'); bl.classList.remove('hide'); bl.onclick=e=>{e.preventDefault();go('admin');}; }
   const tick=()=>$('sClock').textContent=new Date().toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'}); tick(); setInterval(tick,15000);
-  const d=today(); $('sDate').textContent=fmtDate(d);
-  const s=await store.getStaff(staffId).catch(()=>null);
-  if(!s){ onLang=()=>{ $('sDate').textContent=fmtDate(d); $('sName').textContent=L('லிங்க் தவறானது'); $('sBtn').textContent=L('நிர்வாகத்தைத் தொடர்பு கொள்ளவும்'); }; onLang(); return; }
-  $('sName').textContent=s.name;
-  const id=d+'_'+staffId, btn=$('sBtn'), msg=(t,c)=>{$('sMsg').textContent=t;$('sMsg').className='sm '+(c||'');};
-  let busy=false, cur=null, lastG=null;
-  const geoLine=g=>(g.inside?g.bname+L(' பிரான்ச்'):L('அருகிலுள்ள ')+g.bname)+' — '+km(g.dist)+' (±'+g.acc+L(' மீ)');
+  const btn=$('sBtn'), box=$('sMsg');
+  /* last message is kept as data so it can be re-shown in the other language */
+  let last=null;
+  const showMsg=()=>{ box.textContent=!last?'':last.er?(last.er.reason?reasonMsg(last.er.reason,last.er.details):last.er.message):'✓ '+last.r.bname+' — '+(last.r.kind==='in'?'IN':'OUT')+' '+t12(last.r.time)+L(' நேரம் லொகேஷனுடன் பதிவானது'); box.className='sm '+(!last?'':last.er?'bad':'ok'); };
+  const say=x=>{ last=x; showMsg(); };
+  /* "hello": the server checks the link, locks it to this phone and gives India's date */
+  let info=null, d=today();
+  $('sDate').textContent=fmtDate(d);
+  try{ info=await store.hello(staffId); d=info.date||d; }
+  catch(er){
+    onLang=()=>{ $('sDate').textContent=fmtDate(d); $('sName').textContent=er.reason==='device'?L('போன் பூட்டப்பட்டுள்ளது'):L('லிங்க் தவறானது'); btn.textContent=L('நிர்வாகத்தைத் தொடர்பு கொள்ளவும்'); showMsg(); };
+    last={er}; onLang(); return;
+  }
+  $('sName').textContent=info.name; $('sDate').textContent=fmtDate(d);
+  const id=d+'_'+staffId;
+  let busy=false, cur=null;
   $('sGeo').textContent=L('பதிவு செய்யும்போது உங்கள் இடம் சரிபார்க்கப்படும்');
-  onLang=()=>{ $('sDate').textContent=fmtDate(d); $('sGeo').textContent=lastG?geoLine(lastG):L('பதிவு செய்யும்போது உங்கள் இடம் சரிபார்க்கப்படும்'); msg(''); draw(); };
+  onLang=()=>{ $('sDate').textContent=fmtDate(d); $('sGeo').textContent=L('பதிவு செய்யும்போது உங்கள் இடம் சரிபார்க்கப்படும்'); showMsg(); draw(); };
+  if(info.preview) say({er:rerr('admin')});
   async function mark(kind){
-    if(busy) return; busy=true; btn.disabled=true; btn.textContent=L('இடம் சரிபார்க்கப்படுகிறது…'); msg('');
+    if(busy) return; busy=true; btn.disabled=true; btn.textContent=L('இடம் சரிபார்க்கப்படுகிறது…'); say(null);
     try{
-      const g=stamp(await getPos());
-      lastG=g; $('sGeo').textContent=geoLine(g);
-      if(!g.inside){ msg(L('✗ நீங்கள் எந்த பிரான்ச் பகுதியிலும் இல்லை. பிரான்ச் வந்த பின் மீண்டும் முயலவும்.'),'bad'); busy=false; draw(); return; }
-      const now=new Date();
-      await store.setAtt(id, kind==='in' ? {sid:staffId,name:s.name,date:d,month:d.slice(0,7),in:hm(now),inAt:now.getTime(),inGeo:g} : {out:hm(now),outAt:now.getTime(),outGeo:g});
-      msg('✓ '+g.bname+' — '+(kind==='in'?'IN':'OUT')+L(' நேரம் லொகேஷனுடன் பதிவானது'),'ok');
-    }catch(er){ msg(er.message,'bad'); }
+      const pos=info.needGps?await getPos():null;   // phone GPS; the server checks distance, Wi-Fi and time
+      say({r:await store.mark(staffId,kind,pos)});
+    }catch(er){ say({er}); }
     busy=false; draw();
   }
   function draw(){
     const a=cur; $('sIn').textContent=t12(a?.in); $('sOut').textContent=t12(a?.out);
     if(busy) return;
+    if(info.preview){ btn.disabled=true; btn.textContent=L('அட்மின் முன்னோட்டம்'); return; }
     if(a?.leave){ btn.disabled=true; btn.textContent=L('இன்று அலுவல் விடுப்பு'); return; }
     if(!a?.in){ btn.disabled=false; btn.textContent=L('IN பதிவு செய் (காலை)'); btn.onclick=()=>mark('in'); return; }
     if(!a.out){ btn.disabled=false; btn.textContent=L('OUT பதிவு செய் (மாலை)'); btn.onclick=()=>mark('out'); return; }
@@ -652,7 +821,7 @@ async function staffMode(){
 async function start(){
   if(DEMO && (staffId||isAdmin)) $('demoBar').classList.remove('hide');
   try{ store = DEMO ? localStore() : await fireStore(); }catch(er){ toast(L('இணைக்க முடியவில்லை: ')+er.message); return; }
-  store.cfg(c=>{ cfg={...DEF_CFG,...c}; showCfg(); renderAdmin(); });
+  if(DEMO) subCfg();   // live version: settings are admin-only, loaded after sign-in (boot)
   if(staffId) return staffMode();
   if(!isAdmin) return;
   if(DEMO) return boot();   // demo data lives only in this browser — no login needed
@@ -674,7 +843,19 @@ async function start(){
     if(!booted){ booted=true; boot(); }
   });
 }
-function boot(){ store.staff(r=>{staff=r;staffById=Object.fromEntries(r.map(x=>[x.id,x]));renderAdmin();}); subDay(); subMon(); subRem(); setInterval(renderAdmin,60000);
+function subCfg(){ let filled=false; store.cfg(c=>{ cfg={...DEF_CFG,...c}; showCfg(); renderAdmin();
+  /* the WhatsApp server reads the app link from settings — save APP_URL there once if it is empty */
+  if(!DEMO && !filled){ const fix={};
+    if(!c.url && APP_URL) fix.url=APP_URL;
+    /* first sign-in on a new project: create the 3 branches with their timings, and the 15-min reminder default */
+    if(!(c.branches||[]).length){ fix.branches=BRANCHES.map(b=>({...b,lat:null,lng:null,wifi:[]})); fix.start='10:00'; fix.end='20:30'; if(c.before===undefined) fix.before=15; }
+    if(Object.keys(fix).length){ filled=true; store.setCfg(fix).catch(()=>{}); } } }); }
+function boot(){ if(!DEMO) subCfg(); store.staff(r=>{staff=r;staffById=Object.fromEntries(r.map(x=>[x.id,x]));renderAdmin();}); subDay(); subMon(); subRem();
+  /* every minute: refresh, and if the page was left open past midnight, move "today" forward */
+  let lastToday=today();
+  setInterval(()=>{ const t=today();
+    if(t!==lastToday){ if($('day').value===lastToday){ $('day').value=t; subDay(); subRem(); } if($('mon').value===lastToday.slice(0,7)){ $('mon').value=t.slice(0,7); subMon(); } lastToday=t; }
+    renderAdmin(); },60000);
   onLang=()=>{ showCfg(); renderAdmin(); $('bSave').textContent=L(editId?'மாற்றத்தைச் சேமி':'பிரான்ச் சேர்'); $('fSave').textContent=L(sEditId?'மாற்றத்தைச் சேமி':'சேர்'); }; onLang(); }
 function go(h){ location.hash=h; location.reload(); }
 addEventListener('hashchange',()=>location.reload());

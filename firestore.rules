@@ -1,11 +1,12 @@
 rules_version = '2';
-// Vignesh Hospital Attendance — security rules
+// Vignesh Hospital Attendance - security rules
 //
-// Admin  = a Firebase Auth user whose UID has a document in the "admins" collection
-//          (create it by hand in the Firebase console — see SETUP.md).
-// Staff  = no login. They open their personal link (#s-<staffId>) and can only
-//          mark IN once and OUT once on their own attendance record.
-// The Cloud Function uses the Admin SDK, which is not limited by these rules.
+// Admin = a Firebase Auth user whose UID has a document in the "admins" collection
+//         (create it by hand in the Firebase console - see SETUP.md).
+// Staff = no login. They mark IN / OUT only through the "attendance" Cloud Function,
+//         which checks branch Wi-Fi, GPS, time window, phone lock and server time.
+//         Staff cannot write to the database directly at all.
+// Cloud Functions use the Admin SDK, which is not limited by these rules.
 service cloud.firestore {
   match /databases/{database}/documents {
 
@@ -14,67 +15,28 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
     }
 
-    // Admin accounts — managed only from the Firebase console.
+    // Admin accounts - managed only from the Firebase console.
     match /admins/{uid} {
       allow get: if request.auth != null && request.auth.uid == uid;
       allow list, write: if false;
     }
 
-    // Settings + branch locations. The staff page needs the branches for the GPS check.
-    match /config/{doc} {
-      allow get: if true;
-      allow list, write: if isAdmin();
+    // Settings, branches (with their Wi-Fi IPs), staff list, reminder log - admin only.
+    match /config/{doc}  { allow read, write: if isAdmin(); }
+    match /staff/{sid}   { allow read, write: if isAdmin(); }
+    match /remind/{id}   { allow read, write: if isAdmin(); }
+
+    // Phone lock per staff member. Written only by the server; admin can read or reset (delete).
+    match /devices/{sid} {
+      allow read, delete: if isAdmin();
+      allow create, update: if false;
     }
 
-    // Staff list. A staff member's page reads only their own record by its id;
-    // nobody but the admin can list all staff (so ids cannot be collected).
-    match /staff/{sid} {
-      allow get: if true;
-      allow list, write: if isAdmin();
-    }
-
-    // WhatsApp reminder log — admin page only (the Cloud Function bypasses rules).
-    match /remind/{id} {
-      allow read, write: if isAdmin();
-    }
-
-    // Attendance: one document per staff per day, id = "<date>_<staffId>".
+    // Attendance: id = "<date>_<staffId>". The staff page only watches its own record.
+    // All staff marking goes through the Cloud Function; admins may edit (manual mark, leave).
     match /att/{id} {
-      function inKeys() { return ['sid', 'name', 'date', 'month', 'in', 'inAt', 'inGeo']; }
-      function outKeys() { return ['out', 'outAt', 'outGeo']; }
-
-      // IN fields are well-formed, the staff member exists and the doc id matches.
-      function validIn(d) {
-        return d.sid is string
-          && exists(/databases/$(database)/documents/staff/$(d.sid))
-          && id == d.date + '_' + d.sid
-          && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
-          && d.date.matches(d.month + '-[0-9]{2}')
-          && d.in.matches('^[0-2][0-9]:[0-5][0-9]$')
-          && d.inGeo.inside == true;
-      }
-
-      allow get: if true;               // the staff page watches its own record
-      allow list, delete: if isAdmin();
-
-      allow create: if isAdmin()
-        || (request.resource.data.keys().hasOnly(inKeys())
-            && validIn(request.resource.data));
-
-      allow update: if isAdmin()
-        // staff IN on an existing record (e.g. leave was set and then removed)
-        || (resource.data.get('in', null) == null
-            && resource.data.get('leave', false) == false
-            && request.resource.data.get('leave', false) == false
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(inKeys())
-            && validIn(request.resource.data))
-        // staff OUT: only after IN, only once, not on leave
-        || (resource.data.get('in', null) != null
-            && resource.data.get('out', null) == null
-            && resource.data.get('leave', false) == false
-            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(outKeys())
-            && request.resource.data.out.matches('^[0-2][0-9]:[0-5][0-9]$')
-            && request.resource.data.outGeo.inside == true);
+      allow get: if true;
+      allow list, write: if isAdmin();
     }
   }
 }
