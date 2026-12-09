@@ -226,18 +226,22 @@ exports.registerWifi = onCall({ region: REGION }, async (request) => {
   if (!(await isAdminUid(request.auth?.uid))) throw new HttpsError("permission-denied", "Admin only");
   const branch = request.data?.branch;
   const ip = clientIp(request.rawRequest), net = netKey(ip);
-  logger.info("registerWifi", { branch, ip, net, xff: request.rawRequest?.headers?.["x-forwarded-for"] });
-  if (!net) throw new HttpsError("failed-precondition", `Could not read the network address (${ip || "empty"})`);
+  /* The same Wi-Fi usually has both an IPv4 and an IPv6 address, and phones and laptops do not
+     pick the same one. The admin page looks up both and sends them; the admin is trusted. */
+  const extra = (Array.isArray(request.data?.extra) ? request.data.extra : []).slice(0, 4).map(netKey);
+  const nets = [...new Set([net, ...extra].filter(Boolean))];
+  logger.info("registerWifi", { branch, ip, nets, xff: request.rawRequest?.headers?.["x-forwarded-for"] });
+  if (!nets.length) throw new HttpsError("failed-precondition", `Could not read the network address (${ip || "empty"})`);
   const ref = db.collection("config").doc("main");
   return db.runTransaction(async (tx) => {
     const cfg = (await tx.get(ref)).data() || {};
     const brs = cfg.branches || [];
     const b = brs.find((x) => x.id === branch);
     if (!b) throw new HttpsError("not-found", "Branch not found");
-    b.wifi = [...(b.wifi || []).filter((x) => x !== net), net].slice(-5); // keep the 5 most recent
+    b.wifi = [...(b.wifi || []).filter((x) => !nets.includes(x)), ...nets].slice(-8); // keep the 8 most recent
     tx.set(ref, { branches: brs }, { merge: true });
-    const others = brs.filter((x) => x.id !== b.id && (x.wifi || []).includes(net)).map((x) => x.name);
-    return { ip, net, bname: b.name, others };
+    const others = brs.filter((x) => x.id !== b.id && (x.wifi || []).some((w) => nets.includes(w))).map((x) => x.name);
+    return { ip, net, nets, bname: b.name, others };
   });
 });
 

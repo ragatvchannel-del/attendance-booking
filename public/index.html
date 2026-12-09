@@ -478,7 +478,12 @@ async function fireStore(){
     isAdminUser:async uid=>(await fs.collection('admins').doc(uid).get()).exists,
     hello:sid=>call('attendance',{action:'hello',sid,device:deviceKey()}),
     mark:(sid,kind,pos)=>call('attendance',{action:kind,sid,device:deviceKey(),...(pos||{})}),
-    registerWifi:branch=>call('registerWifi',{branch}),
+    registerWifi:async branch=>{
+      /* look up this Wi-Fi's IPv4 and IPv6 address too: phones often use the other one */
+      const look=u=>Promise.race([fetch(u).then(r=>r.json()).then(j=>j.ip),new Promise(r=>setTimeout(()=>r(''),4000))]).catch(()=>'');
+      const extra=(await Promise.all([look('https://api.ipify.org?format=json'),look('https://api6.ipify.org?format=json')])).filter(Boolean);
+      return call('registerWifi',{branch,extra});
+    },
     resetDevice:sid=>fs.collection('devices').doc(sid).delete(),
     staff:cb=>fs.collection('staff').orderBy('name').onSnapshot(s=>cb(list(s)),err),
     day:(d,cb)=>fs.collection('att').where('date','==',d).onSnapshot(s=>cb(list(s)),err),
@@ -725,7 +730,7 @@ $('brT').addEventListener('click',async e=>{
   if(k.wifi){   /* admin stands at the branch, on its Wi-Fi, and saves that Wi-Fi's public IP */
     if(!k.sure){ k.sure='1'; b.textContent=L('இந்த பிரான்ச் Wi-Fi-இல் உள்ளீர்களா? மீண்டும் அழுத்து'); setTimeout(()=>{delete k.sure;b.textContent=L('இங்கு Wi-Fi பதிவு');},4000); return; }
     delete k.sure; b.disabled=true;
-    try{ const r=await store.registerWifi(k.wifi); toast(r.bname+' — Wi-Fi: '+r.ip+(r.others?.length?' ⚠ '+L('மற்ற பிரான்ச்சிலும் உள்ளது: ')+r.others.join(', '):'')); }
+    try{ const r=await store.registerWifi(k.wifi); toast(r.bname+' — Wi-Fi: '+(r.nets||[r.net]).join(' , ')+(r.others?.length?' ⚠ '+L('மற்ற பிரான்ச்சிலும் உள்ளது: ')+r.others.join(', '):'')); }
     catch(er){ toast(er.message); }
     b.disabled=false; b.textContent=L('இங்கு Wi-Fi பதிவு'); return;
   }
