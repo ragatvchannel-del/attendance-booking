@@ -537,7 +537,7 @@ async function verifyLocalQr(brs,qr,rotOnly){
   if(!b) return {br:null,reason:'qrbad'};
   if(qr.slot!==undefined){
     const nowSlot=Math.floor(Date.now()/30000);
-    if(Math.abs(nowSlot-qr.slot)>1) return {br:null,reason:'qrexp'};
+    if(Math.abs(nowSlot-qr.slot)>2) return {br:null,reason:'qrexp'};
     if(b.qr){ const exp=await qrToken(b.qr,b.id,qr.slot); if(exp!==qr.t) return {br:null,reason:'qrbad'}; }
     return {br,reason:null};
   }

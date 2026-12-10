@@ -139,7 +139,7 @@ function verifyQr(all, q, rotOnly) {
     const slot = Number(q.slot);
     if (!Number.isInteger(slot)) return { br: null, reason: "qrbad" };
     const nowSlot = Math.floor(Date.now() / 30000);
-    if (Math.abs(nowSlot - slot) > 1) return { br: null, reason: "qrexp" };
+    if (Math.abs(nowSlot - slot) > 2) return { br: null, reason: "qrexp" };
     const expected = qrToken(b.qr, b.id, slot);
     const a = Buffer.from(expected, "utf8"), c = Buffer.from(String(q.t), "utf8");
     if (a.length !== c.length || !crypto.timingSafeEqual(a, c)) return { br: null, reason: "qrbad" };
