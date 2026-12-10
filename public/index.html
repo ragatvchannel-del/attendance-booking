@@ -167,8 +167,8 @@ input:disabled{opacity:.6}
   <h2 style="margin-top:34px">வருகைப் பதிவு விதிகள்</h2>
   <p class="muted" style="margin:0 0 12px">ஊழியர் தங்கள் லிங்க்கை ஒருமுறை தங்கள் போனில் திறக்க வேண்டும். பிறகு பிரான்ச்சில் ஒட்டியுள்ள QR கோடை ஸ்கேன் செய்தால் மட்டுமே IN/OUT பதிவாகும். பிரான்ச் Wi-Fi, GPS ஆகியவை கூடுதல் சோதனைகள் (விருப்பம்).</p>
   <div class="set" style="margin-top:0">
-    <label>IN திறப்பு (நிமிடம் முன்)<input id="earlyMin" type="number" min="0" max="180" step="5" value="15"></label>
-    <label>IN முடிவு (நிமிடம் பின்)<input id="inCutoff" type="number" min="0" max="720" step="15" value="120"></label>
+    <label>IN திறப்பு (நிமிடம் முன்)<input id="earlyMin" type="number" min="0" max="180" step="5" value="0"></label>
+    <label>IN முடிவு (நிமிடம் பின்)<input id="inCutoff" type="number" min="0" max="720" step="15" value="0"></label>
     <label>GPS அதிகபட்ச பிழை (மீ)<input id="maxAcc" type="number" min="10" max="1000" step="10" value="100"></label>
     <label class="chk"><input id="reqQr" type="checkbox" checked> <span>பிரான்ச் QR ஸ்கேன் கட்டாயம்</span></label>
     <label class="chk"><input id="reqWifi" type="checkbox"> <span>பிரான்ச் Wi-Fi கட்டாயம்</span></label>
@@ -196,11 +196,18 @@ input:disabled{opacity:.6}
 .times{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:16px 0}
 .times div{background:var(--card);border-radius:12px;padding:12px}.times b{display:block;font-size:24px;font-variant-numeric:tabular-nums}
 .big{width:100%;min-height:58px;font-size:20px;border-radius:14px}
-.opts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:4px 0 12px}
-.opts button{min-height:56px;font-size:17px;font-weight:700;border-radius:12px;background:var(--card);color:var(--ink);border:2px solid var(--line);padding:4px;line-height:1.15}
+.opts{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;margin:4px 0 12px}
+.opts button{min-height:56px;font-size:17px;font-weight:700;border-radius:12px;background:var(--card);color:var(--ink);border:2px solid var(--line);padding:6px;line-height:1.15}
 .opts button small{display:block;font-size:12px;font-weight:600;opacity:.8}
 .opts button[aria-pressed=true]{background:var(--blue);color:#fff;border-color:var(--blue)}
 .opts button:disabled{opacity:.35;cursor:not-allowed}
+.pbox{background:var(--card);border-radius:12px;padding:12px;margin:0 0 12px;text-align:left}
+.pquick{display:flex;gap:6px;margin-bottom:10px}
+.pquick button{flex:1;min-height:36px;font-size:13px;padding:0 8px;background:var(--bg);color:var(--ink);border:1px solid var(--line)}
+.ptimes{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ptimes label{font-size:13px;color:var(--mute);display:block}
+.ptimes input{width:100%;margin-top:4px}
+#sPick{margin:14px 0;display:grid;gap:10px;text-align:left}
 #sReason{width:100%;margin:0 0 12px;min-height:46px}
 .perm{background:var(--card);border-radius:12px;padding:10px 12px;margin:0 0 12px;font-size:14px;text-align:left}
 .sm{margin-top:12px;font-weight:600;min-height:24px}.sm.ok{color:var(--ok)}.sm.bad{color:var(--bad)}
@@ -232,11 +239,28 @@ select{border:1px solid var(--line);background:var(--bg);color:var(--ink);paddin
     <h1 id="sName">…</h1><div class="muted" id="sDate"></div>
     <div class="clock" id="sClock">--:--</div>
     <div class="times"><div><span class="muted">IN (காலை)</span><b id="sIn">—</b></div><div><span class="muted">OUT (மாலை)</span><b id="sOut">—</b></div></div>
+    <div id="sPick" class="hide">
+      <label class="muted" for="sPickSel">உங்கள் பெயரைத் தேர்வு செய்யவும்</label>
+      <select id="sPickSel"></select>
+      <button type="button" class="big" id="sPickBtn">தொடரவும்</button>
+    </div>
     <div id="sPerm" class="perm hide"></div>
     <div class="opts" id="sOpts">
-      <button type="button" data-k="in" disabled>IN</button>
-      <button type="button" data-k="out" disabled>OUT</button>
-      <button type="button" data-k="perm" disabled>சிறப்பு நேரம்<small>பர்மிஷன்</small></button>
+      <button type="button" data-k="in" disabled>IN<small>வருகை</small></button>
+      <button type="button" data-k="out" disabled>OUT<small>வெளியே</small></button>
+      <button type="button" data-k="perm" disabled>பர்மிஷன்<small>நேர வரம்பு</small></button>
+      <button type="button" data-k="leave" disabled>விடுப்பு<small>Leave</small></button>
+    </div>
+    <div id="sPermBox" class="pbox hide">
+      <div class="pquick">
+        <button type="button" class="ghost" data-pm="30">30 நிமி</button>
+        <button type="button" class="ghost" data-pm="60">1 மணி</button>
+        <button type="button" class="ghost" data-pm="120">2 மணி</button>
+      </div>
+      <div class="ptimes">
+        <label>முதல் (From)<input id="pFrom" type="time"></label>
+        <label>வரை (To)<input id="pTo" type="time"></label>
+      </div>
     </div>
     <input id="sReason" class="hide" maxlength="100" placeholder="காரணம் (விருப்பம்) — எ.கா. வங்கி வேலை">
     <button class="big" id="sBtn" disabled>காத்திருக்கவும்…</button>
@@ -318,11 +342,15 @@ const EN = {
  "<tr><td colspan=\"7\" class=\"muted\">இன்னும் பிரான்ச் இல்லை. கீழே சேர்க்கவும்.</td></tr>":"<tr><td colspan=\"7\" class=\"muted\">No branches yet. Add one below.</td></tr>",
  "<tr><td colspan=\"6\" class=\"muted\">தரவு இல்லை</td></tr>":"<tr><td colspan=\"6\" class=\"muted\">No data</td></tr>",
  "<tr><td colspan=\"7\" class=\"muted\">தரவு இல்லை</td></tr>":"<tr><td colspan=\"7\" class=\"muted\">No data</td></tr>",
- // special time (permission)
- "சிறப்பு நேரம்":"Special time","பர்மிஷன்":"Permission","வெளியே":"out now",
+ // special time (permission) & leave
+ "சிறப்பு நேரம்":"Special time","பர்மிஷன்":"Permission","வெளியே":"Leave / Out","நேர வரம்பு":"Time range",
+ "உங்கள் பெயரைத் தேர்வு செய்யவும்":"Select your name","தொடரவும்":"Continue",
+ "30 நிமி":"30 min","1 மணி":"1 hr","2 மணி":"2 hr","முதல் (From)":"From","வரை (To)":"To",
  "காரணம் (விருப்பம்) — எ.கா. வங்கி வேலை":"Reason (optional) — e.g. bank work",
  "பதிவு செய்கிறது…":"Saving…","மேலே ஒன்றைத் தேர்வு செய்யவும்":"Choose one above",
  "IN சமர்ப்பி":"Submit IN","OUT சமர்ப்பி":"Submit OUT",
+ "பர்மிஷன் சமர்ப்பி":"Submit Permission","விடுப்பு சமர்ப்பி":"Submit Leave",
+ "சரியான நேர வரம்பைத் தேர்வு செய்யவும்":"Select a valid From and To time",
  "வெளியே செல்கிறேன் — பர்மிஷன் தொடக்கம்":"Going out — start permission",
  "திரும்பி வந்தேன் — பர்மிஷன் முடிவு":"I'm back — end permission",
  "பர்மிஷன் தொடக்கம்":"Permission start","பர்மிஷன் முடிவு":"Permission end",
@@ -441,7 +469,7 @@ const BRANCHES = [
 const SAMPLE_BR = BRANCHES.map((b,i)=>({...b,radius:150,lat:[11.6643,11.6720,11.6780][i],lng:[78.1460,78.1550,78.1380][i]}));
 const hasLoc = b => Number.isFinite(b?.lat) && Number.isFinite(b?.lng);
 const DEF_CFG = {start:'10:00', end:'20:30', before:15, tpl:'attendance_reminder', autoSend:false, branches:[], url:APP_URL,
-  earlyMin:15, inCutoff:120, maxAcc:100, reqQr:true, reqWifi:false, reqGps:false, homeOnly:false};
+  earlyMin:0, inCutoff:0, maxAcc:100, reqQr:true, reqWifi:false, reqGps:false, homeOnly:false};
 /* reason codes from the server (or the demo) → message in the current language */
 function reasonMsg(r,x={}){
   switch(r){
@@ -461,6 +489,7 @@ function reasonMsg(r,x={}){
     case 'nobranch': return L('பிரான்ச் அமைக்கப்படவில்லை');
     case 'permopen': return L('நீங்கள் பர்மிஷனில் உள்ளீர்கள்')+(x.since?' ('+t12(x.since)+L(' முதல்')+')':'')+'. '+L('முதலில் “திரும்பி வந்தேன்” பதிவு செய்யவும்.');
     case 'noperm': return L('திறந்த பர்மிஷன் இல்லை');
+    case 'permrange': return L('சரியான நேர வரம்பைத் தேர்வு செய்யவும்');
     case 'permmax': return L('இன்றைக்கான அதிகபட்ச பர்மிஷன் (6) முடிந்தது. அட்மினைத் தொடர்பு கொள்ளவும்.');
     case 'qr': return L('பதிவு செய்ய பிரான்ச்சில் உள்ள QR கோடை ஸ்கேன் செய்யவும்');
     case 'qrbad': return L('இந்த QR பழையது அல்லது தவறானது. பிரான்ச்சில் உள்ள புதிய QR-ஐ ஸ்கேன் செய்யவும்.');
@@ -491,24 +520,47 @@ function localStore(){
     month:(m,cb)=>on(()=>cb(atts().filter(a=>a.month===m))),
     cfg:cb=>on(()=>cb(S.cfg)),
     one:(id,cb)=>on(()=>cb(S.att[id]||null)),
-    /* demo: same checks as the server except Wi-Fi, phone lock and time window (they need the live server) */
-    hello:async sid=>{ const s=S.staff[sid]; if(!s) throw rerr('nostaff'); return {name:s.name,date:today(),needGps:true,needQr:false,qr:null,preview:false}; },
-    mark:async (sid,kind,pos,qr,reason)=>{
+    /* demo: QR-based flow (no GPS/Wi-Fi required) */
+    staffList:async qr=>{
+      const brs=S.cfg.branches||[], q=qr?brs.find(b=>b.id===qr.b&&(!b.qr||b.qr===qr.t)):null;
+      if(qr&&!q) throw rerr('qrbad');
+      return {branch:q?{id:q.id,name:q.name}:null,date:today(),staff:Object.entries(S.staff).map(([id,s])=>({id,name:s.name,branch:s.branch||''})).sort((a,b)=>a.name.localeCompare(b.name))};
+    },
+    hello:async (sid,qr)=>{ const s=S.staff[sid]; if(!s) throw rerr('nostaff');
+      const brs=S.cfg.branches||[], q=qr?brs.find(b=>b.id===qr.b&&(!b.qr||b.qr===qr.t)):null;
+      return {name:s.name,date:today(),needGps:false,needQr:!!S.cfg.reqQr,qr:qr?(q?q.name:false):null,preview:false}; },
+    mark:async (sid,kind,pos,qr,reason,extra)=>{
       const s=S.staff[sid]; if(!s) throw rerr('nostaff');
-      const g=stamp(pos); if(g.acc>(+cfg.maxAcc||100)) throw rerr('weak',{acc:g.acc}); if(!g.inside) throw rerr('far',{bname:g.bname,dist:g.dist});
-      const d=today(), id=d+'_'+sid, cur=S.att[id]||{}, t=hm(new Date());
+      const brs=S.cfg.branches||[];
+      let br=qr?brs.find(b=>b.id===qr.b&&(!b.qr||b.qr===qr.t)):null;
+      if(S.cfg.reqQr&&!br) throw rerr(qr?'qrbad':'qr');
+      if(!br) br=brs.find(b=>b.id===s.branch)||brs[0]||{id:'',name:L('ஹாஸ்பிட்டல்')};
+      const d=today(), id=d+'_'+sid, cur=S.att[id]||{}, t=hm(new Date()), via=S.cfg.reqQr?'qr':'link';
+      if(kind==='leave'){
+        if(cur.leave) throw rerr('leave');
+        S.att[id]={...cur,sid,name:s.name,date:d,month:d.slice(0,7),leave:true,leaveReason:String(reason||'').slice(0,100),leaveAt:Date.now(),leaveBy:'self',leaveVia:via,leaveBranch:br.id};
+        save(); return {ok:true,kind,time:t,bname:br.name};
+      }
       if(cur.leave) throw rerr('leave');
-      if(kind==='pout'||kind==='pback'){   // permission (special time)
+      if(kind==='perm'){
+        if(cur.out) throw rerr('doneout');
+        const from=String(extra?.from||'').trim(), to=String(extra?.to||'').trim();
+        if(!/^([01]\d|2[0-3]):[0-5]\d$/.test(from)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(to)||to<=from) throw rerr('permrange');
+        const perms=permsOf(cur).map(p=>({...p})); if(perms.length>=6) throw rerr('permmax');
+        perms.push({out:from,back:to,outAt:Date.now(),backAt:Date.now(),reason:String(reason||'').slice(0,100),branch:br.id,via});
+        S.att[id]={...cur,sid,name:s.name,date:d,month:d.slice(0,7),perms}; save(); return {ok:true,kind,time:from,bname:br.name};
+      }
+      if(kind==='pout'||kind==='pback'){   // legacy permission toggle
         if(!cur.in) throw rerr('noin'); if(cur.out) throw rerr('doneout');
         const perms=permsOf(cur).map(p=>({...p})), op=perms.length&&!perms[perms.length-1].back?perms[perms.length-1]:null;
-        if(kind==='pout'){ if(op) throw rerr('permopen',{since:op.out}); if(perms.length>=6) throw rerr('permmax'); perms.push({out:t,outAt:Date.now(),reason:String(reason||'').slice(0,100),branch:g.branch}); }
+        if(kind==='pout'){ if(op) throw rerr('permopen',{since:op.out}); if(perms.length>=6) throw rerr('permmax'); perms.push({out:t,outAt:Date.now(),reason:String(reason||'').slice(0,100),branch:br.id,via}); }
         else { if(!op) throw rerr('noperm'); op.back=t; op.backAt=Date.now(); }
-        S.att[id]={...cur,perms}; save(); return {ok:true,kind,time:t,bname:g.bname};
+        S.att[id]={...cur,perms}; save(); return {ok:true,kind,time:t,bname:br.name};
       }
       if(kind==='out'&&openPerm(cur)) throw rerr('permopen',{since:openPerm(cur).out});
-      if(kind==='in'){ if(cur.in) throw rerr('donein'); S.att[id]={...cur,sid,name:s.name,date:d,month:d.slice(0,7),in:t,inAt:Date.now(),inGeo:g,inBy:'self',inShift:shiftIn(s)}; }
-      else { if(!cur.in) throw rerr('noin'); if(cur.out) throw rerr('doneout'); S.att[id]={...cur,out:t,outAt:Date.now(),outGeo:g,outBy:'self',outShift:shiftOut(s)}; }
-      save(); return {ok:true,kind,time:t,bname:g.bname,dist:g.dist};
+      if(kind==='in'){ if(cur.in) throw rerr('donein'); S.att[id]={...cur,sid,name:s.name,date:d,month:d.slice(0,7),in:t,inAt:Date.now(),inBy:'self',inVia:via,inBranch:br.id,inShift:shiftIn(s)}; }
+      else { if(cur.out) throw rerr('doneout'); S.att[id]={...cur,sid,name:s.name,date:d,month:d.slice(0,7),out:t,outAt:Date.now(),outBy:'self',outVia:via,outBranch:br.id,outShift:shiftOut(s)}; }
+      save(); return {ok:true,kind,time:t,bname:br.name};
     },
     registerWifi:async ()=>{ throw new Error(L('Wi-Fi பதிவு host செய்த பதிப்பில் மட்டும் வேலை செய்யும்')); },
     resetDevice:async ()=>{},
@@ -547,8 +599,9 @@ async function fireStore(){
   return {
     auth:firebase.auth(),
     isAdminUser:async uid=>(await fs.collection('admins').doc(uid).get()).exists,
+    staffList:qr=>call('attendance',{action:'staffList',qr}),
     hello:(sid,qr)=>call('attendance',{action:'hello',sid,device:deviceKey(),qr}),
-    mark:(sid,kind,pos,qr,reason)=>call('attendance',{action:kind,sid,device:deviceKey(),qr,reason,...(pos||{})}),
+    mark:(sid,kind,pos,qr,reason,extra)=>call('attendance',{action:kind,sid,device:deviceKey(),qr,reason,...(extra||{}),...(pos||{})}),
     registerWifi:async branch=>{
       /* look up this Wi-Fi's IPv4 and IPv6 address too: phones often use the other one */
       const look=u=>Promise.race([fetch(u).then(r=>r.json()).then(j=>j.ip),new Promise(r=>setTimeout(()=>r(''),4000))]).catch(()=>'');
@@ -608,7 +661,7 @@ const hash=location.hash.slice(1), isAdmin=hash==='admin';
 const qStr=new URLSearchParams(location.search).get('q')||(hash.startsWith('q-')?hash.slice(2):'');
 const qrM=qStr.match(/^([A-Za-z0-9_]{1,40})-([a-f0-9]{16,64})$/), qrScan=qrM?{b:qrM[1],t:qrM[2]}:null;
 const savedSid=()=>{ try{ return localStorage.getItem('vh_sid')||''; }catch{ return ''; } };
-const staffId=hash.startsWith('s-')?hash.slice(2):qrScan?savedSid():null;   // '' = QR scanned on a phone not registered yet
+const staffId=isAdmin?null:(hash.startsWith('s-')?hash.slice(2):qrScan?savedSid():null);   // '' = QR scanned on a phone not registered yet
 const isStaff=staffId!==null;
 $('day').value=today(); $('mon').value=today().slice(0,7);
 let staffById={}, rems=[], unRem;
@@ -676,7 +729,7 @@ function renderAdmin(){
     const early = isEarly(a,s) ? L(' <span class="late">முன்னதாக</span>') : '';
     return `<tr><td><b>${esc(s.name)}</b><br><span class="muted">${esc(s.phone)}</span></td><td>${esc(s.dept||'—')}<br><span class="muted">${esc(brName(s.branch))} · ${t12(shiftIn(s))}–${t12(shiftOut(s))}</span></td>
       <td class="t">${t12(a?.in)}${isLate(a)?L(' <span class="late">தாமதம்</span>'):''}${geoChip(a?.inGeo)}${netChip(a?.inNet,a?.inBy,a?.inVia,a?.inBranch)}${other}</td>
-      <td class="t">${t12(a?.out)}${early}${geoChip(a?.outGeo)}${netChip(a?.outNet,a?.outBy,a?.outVia,a?.outBranch)}${permsOf(a).map(p=>`<div class="muted" style="font-size:13px;white-space:normal">${L('பர்மிஷன்')} ${t12(p.out)} – ${p.back?t12(p.back)+' ('+durTxt(p.out,p.back)+')':`<span class="late">${L('வெளியே')}</span>`}${p.reason?' · '+esc(p.reason):''}</div>`).join('')}</td><td>${badge}</td>
+      <td class="t">${t12(a?.out)}${early}${geoChip(a?.outGeo)}${netChip(a?.outNet,a?.outBy,a?.outVia,a?.outBranch)}${permsOf(a).map(p=>`<div class="muted" style="font-size:13px;white-space:normal">${L('பர்மிஷன்')} ${t12(p.out)} – ${p.back?t12(p.back)+' ('+durTxt(p.out,p.back)+')':`<span class="late">${L('வெளியே')}</span>`}${p.reason?' · '+esc(p.reason):''}</div>`).join('')}</td><td>${badge}${a?.leave&&a?.leaveReason?`<div class="muted" style="font-size:12px">${esc(a.leaveReason)}</div>`:''}</td>
       <td><div class="acts"><a href="${esc(waFor(s))}" target="_blank" rel="noopener">WhatsApp</a>
       ${!a?.leave&&!a?.in?`<button class="ghost" data-min="${esc(s.id)}">${L('IN பதிவு')}</button>`:''}
       ${!a?.leave&&a?.in&&!a?.out?`<button class="ghost" data-mout="${esc(s.id)}">${L('OUT பதிவு')}</button>`:''}
@@ -903,20 +956,34 @@ $('day').onchange=()=>{ if(store){ subDay(); subRem(); } }; $('mon').onchange=()
 /* ---------- staff check-in ---------- */
 async function staffMode(){
   ['adminTop','admin','staffSec','sumSec'].forEach(i=>$(i).classList.add('hide')); $('staffView').classList.remove('hide');
-  if(DEMO){ const bl=$('backLink'); bl.classList.remove('hide'); bl.onclick=e=>{e.preventDefault();go('admin');}; }
+  if(DEMO){ const bl=$('backLink'); bl.classList.remove('hide'); bl.onclick=e=>{e.preventDefault();location.href=location.pathname+'?demo#admin';}; }
   const tick=()=>$('sClock').textContent=new Date().toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'}); tick(); setInterval(tick,15000);
   const btn=$('sBtn'), box=$('sMsg');
   /* last message is kept as data so it can be re-shown in the other language */
   let last=null;
-  const kindName=k=>k==='in'?'IN':k==='out'?'OUT':k==='pout'?L('பர்மிஷன் தொடக்கம்'):L('பர்மிஷன் முடிவு');
+  const kindName=k=>k==='in'?'IN':k==='out'?'OUT':k==='perm'?L('பர்மிஷன்'):k==='leave'?L('விடுப்பு'):k==='pout'?L('பர்மிஷன் தொடக்கம்'):L('பர்மிஷன் முடிவு');
   const showMsg=()=>{ box.textContent=!last?'':last.er?(last.er.reason?reasonMsg(last.er.reason,last.er.details):last.er.message):'✓ '+last.r.bname+' — '+kindName(last.r.kind)+' '+t12(last.r.time)+L(' நேரம் பதிவானது'); box.className='sm '+(!last?'':last.er?'bad':'ok'); };
   const say=x=>{ last=x; showMsg(); };
-  /* "hello": the server checks the link, locks it to this phone and gives India's date */
   let info=null, d=today();
   $('sDate').textContent=fmtDate(d);
-  if(!staffId){   /* branch QR scanned on a phone where no personal link was opened yet */
-    onLang=()=>{ $('sDate').textContent=fmtDate(d); $('sName').textContent=L('போன் பதிவு இல்லை'); btn.textContent=L('நிர்வாகத்தைத் தொடர்பு கொள்ளவும்'); showMsg(); };
-    last={er:rerr('nosid')}; onLang(); return;
+  if(!staffId){   /* branch QR scanned on a phone where no personal link was opened yet: let staff pick their name */
+    try{
+      const res=await store.staffList(qrScan);
+      d=res.date||d; $('sDate').textContent=fmtDate(d);
+      $('sName').textContent=res.branch?res.branch.name:L('சேலம் விக்னேஷ் ஹாஸ்பிட்டல்');
+      $('sGeo').textContent=res.branch?L('ஸ்கேன் செய்த பிரான்ச்: ')+res.branch.name:'';
+      $('sOpts').classList.add('hide'); btn.classList.add('hide'); $('sPick').classList.remove('hide');
+      const brId=res.branch?.id||'';
+      const sorted=res.staff.slice().sort((a,b)=>(a.branch===brId?0:1)-(b.branch===brId?0:1)||a.name.localeCompare(b.name));
+      $('sPickSel').innerHTML=sorted.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')||`<option value="">${esc(L('இன்னும் ஊழியர்கள் இல்லை. கீழே சேர்க்கவும்.'))}</option>`;
+      $('sPickBtn').disabled=!sorted.length;
+      $('sPickBtn').onclick=()=>{ const v=$('sPickSel').value; if(!v) return; try{localStorage.setItem('vh_sid',v);}catch{} go('s-'+v); };
+      onLang=()=>{ $('sDate').textContent=fmtDate(d); $('sGeo').textContent=res.branch?L('ஸ்கேன் செய்த பிரான்ச்: ')+res.branch.name:''; };
+      return;
+    }catch(er){
+      onLang=()=>{ $('sDate').textContent=fmtDate(d); $('sName').textContent=L('லிங்க் தவறானது'); btn.textContent=L('நிர்வாகத்தைத் தொடர்பு கொள்ளவும்'); showMsg(); };
+      last={er}; onLang(); return;
+    }
   }
   try{ info=await store.hello(staffId,qrScan||undefined); d=info.date||d; }
   catch(er){
@@ -930,38 +997,53 @@ async function staffMode(){
   $('sName').textContent=info.name; $('sDate').textContent=fmtDate(d);
   const id=d+'_'+staffId;
   let busy=false, cur=null;
-  const geoNote=()=>info.qr?L('ஸ்கேன் செய்த பிரான்ச்: ')+info.qr : info.needQr?L('பிரான்ச்சில் உள்ள QR கோடை போன் கேமராவால் ஸ்கேன் செய்யவும்') : L('பதிவு செய்யும்போது உங்கள் இடம் சரிபார்க்கப்படும்');
+  const geoNote=()=>info.qr?L('ஸ்கேன் செய்த பிரான்ச்: ')+info.qr : info.needQr?L('பிரான்ச்சில் உள்ள QR கோடை போன் கேமராவால் ஸ்கேன் செய்யவும்') : L('QR கோடு சரிபார்க்கப்பட்டது');
   $('sGeo').textContent=geoNote();
   onLang=()=>{ $('sDate').textContent=fmtDate(d); $('sGeo').textContent=geoNote(); showMsg(); draw(); };
   if(info.preview) say({er:rerr('admin')});
   else if(info.qr===false) say({er:rerr('qrbad')});
   else if(!qrOk) say({er:rerr('qr')});
-  async function mark(kind){
+  const addMin=(t,m)=>{ const [h,mi]=(t||hm(new Date())).split(':').map(Number); const x=Math.min(1439,Math.max(0,h*60+mi+m)); return pad(Math.floor(x/60))+':'+pad(x%60); };
+  const initPermTimes=()=>{ const now=hm(new Date()); $('pFrom').value=now; $('pTo').value=addMin(now,60); };
+  $('sPermBox').querySelectorAll('button[data-pm]').forEach(b=>b.onclick=()=>{ if(!$('pFrom').value) $('pFrom').value=hm(new Date()); $('pTo').value=addMin($('pFrom').value,+b.dataset.pm); });
+  async function mark(kind,extra){
     if(busy) return; busy=true; btn.disabled=true; btn.textContent=L('பதிவு செய்கிறது…'); say(null);
     try{
-      const pos=info.needGps?await getPos():null;   // phone GPS (only if the GPS rule is on)
-      const reason=kind==='pout'?$('sReason').value.trim():'';
-      say({r:await store.mark(staffId,kind,pos,qrScan||undefined,reason)});
+      const pos=info.needGps?await getPos():null;
+      const reason=(kind==='perm'||kind==='pout'||kind==='leave')?$('sReason').value.trim():'';
+      say({r:await store.mark(staffId,kind,pos,qrScan||undefined,reason,extra)});
       sel=null; $('sReason').value='';
     }catch(er){ say({er}); }
     busy=false; draw();
   }
-  /* three choices: IN, OUT, Special time (permission: step out, then come back) — pick one, then Submit */
+  /* four choices: IN, OUT, Permission (time range), Leave — pick one, then Submit */
   let sel=null;
   const opts=[...$('sOpts').querySelectorAll('button')];
-  opts.forEach(o=>o.onclick=()=>{ if(!busy){ sel=o.dataset.k; say(null); draw(); } });
-  btn.onclick=()=>{ const op=openPerm(cur); if(sel==='in') mark('in'); else if(sel==='out') mark('out'); else if(sel==='perm') mark(op?'pback':'pout'); };
+  opts.forEach(o=>o.onclick=()=>{ if(busy) return; sel=o.dataset.k; if(sel==='perm'&&(!$('pFrom').value||!$('pTo').value)) initPermTimes(); say(null); draw(); });
+  btn.onclick=()=>{
+    const op=openPerm(cur);
+    if(sel==='in') mark('in');
+    else if(sel==='out') mark('out');
+    else if(sel==='leave') mark('leave');
+    else if(sel==='perm'){
+      if(op) return mark('pback');
+      const from=$('pFrom').value, to=$('pTo').value;
+      if(!from||!to||to<=from) return say({er:rerr('permrange')});
+      mark('perm',{from,to});
+    }
+  };
   function draw(){
     const a=cur, op=openPerm(a); $('sIn').textContent=t12(a?.in); $('sOut').textContent=t12(a?.out);
     /* today's permissions */
     const ps=permsOf(a); $('sPerm').classList.toggle('hide',!ps.length);
     $('sPerm').innerHTML=ps.map(p=>`<div>${L('பர்மிஷன்')}: <b>${t12(p.out)}</b> → <b>${p.back?t12(p.back):L('வெளியே')}</b>${p.back?' ('+durTxt(p.out,p.back)+')':''}${p.reason?' · '+esc(p.reason):''}</div>`).join('');
-    const can={in:!a?.in, out:!!a?.in&&!a?.out&&!op, perm:!!a?.in&&!a?.out};
+    const can={in:!a?.in&&!a?.leave, out:!a?.out&&!a?.leave&&!op, perm:!a?.out&&!a?.leave, leave:!a?.leave&&!a?.in&&!a?.out};
     const blocked=busy||info.preview||a?.leave||!qrOk||(a?.in&&a?.out);
     if(sel&&!can[sel]) sel=null;
-    if(!sel&&!blocked){ const ok=Object.keys(can).filter(k=>can[k]); if(op) sel='perm'; else if(ok.length===1) sel=ok[0]; }
+    if(!sel&&!blocked){ if(op) sel='perm'; }
     opts.forEach(o=>{ o.disabled=blocked||!can[o.dataset.k]; o.setAttribute('aria-pressed',String(sel===o.dataset.k)); });
-    $('sReason').classList.toggle('hide',blocked||sel!=='perm'||!!op);
+    $('sPermBox').classList.toggle('hide',blocked||sel!=='perm'||!!op);
+    $('sReason').classList.toggle('hide',blocked||(sel!=='perm'&&sel!=='leave')||!!op);
     if(busy) return;
     btn.disabled=true;
     if(info.preview) return btn.textContent=L('அட்மின் முன்னோட்டம்');
@@ -970,8 +1052,8 @@ async function staffMode(){
     if(!qrOk) return btn.textContent=L('QR ஸ்கேன் தேவை');
     if(!sel) return btn.textContent=L('மேலே ஒன்றைத் தேர்வு செய்யவும்');
     btn.disabled=false;
-    btn.textContent = sel==='in'?L('IN சமர்ப்பி') : sel==='out'?L('OUT சமர்ப்பி')
-      : op?L('திரும்பி வந்தேன் — பர்மிஷன் முடிவு') : L('வெளியே செல்கிறேன் — பர்மிஷன் தொடக்கம்');
+    btn.textContent = sel==='in'?L('IN சமர்ப்பி') : sel==='out'?L('OUT சமர்ப்பி') : sel==='leave'?L('விடுப்பு சமர்ப்பி')
+      : op?L('திரும்பி வந்தேன் — பர்மிஷன் முடிவு') : L('பர்மிஷன் சமர்ப்பி');
   }
   store.one(id,a=>{cur=a;draw();});
 }

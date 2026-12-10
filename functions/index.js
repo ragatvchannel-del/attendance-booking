@@ -74,8 +74,8 @@ const num = (v, d) => (v === "" || v === null || v === undefined || !Number.isFi
 const bool = (v, d) => (typeof v === "boolean" ? v : d);
 /** Attendance rules from config/main, with safe defaults. */
 const rulesOf = (cfg) => ({
-  earlyMin: num(cfg.earlyMin, 15),  // IN opens this many minutes before the IN time
-  inCutoff: num(cfg.inCutoff, 120), // IN closes this many minutes after the IN time
+  earlyMin: num(cfg.earlyMin, 0),   // 0 = no time window restriction
+  inCutoff: num(cfg.inCutoff, 0),   // 0 = no cutoff restriction
   maxAcc: num(cfg.maxAcc, 100),     // reject GPS readings less accurate than this (metres)
   reqQr: bool(cfg.reqQr, true),     // main check: scan the branch's printed QR code
   reqWifi: bool(cfg.reqWifi, false), // optional extra: branch Wi-Fi
@@ -139,34 +139,41 @@ async function bindDevice(sid, device) {
 exports.attendance = onCall({ region: REGION }, async (request) => {
   const { action, sid, device } = request.data || {};
   const lat = Number(request.data?.lat), lng = Number(request.data?.lng), acc = Math.round(Number(request.data?.acc));
+  const cfgSnap = await db.collection("config").doc("main").get();
+  const cfg = cfgSnap.exists ? cfgSnap.data() : {}, R = rulesOf(cfg);
+  const all = cfg.branches || [];
+  const q = request.data?.qr || {};
+  const qrBr = typeof q.t === "string" && q.t.length >= 16 ? all.find((b) => b.id === q.b && b.qr === q.t) || null : null;
+
+  /* When a staff member scans a branch QR on a phone that hasn't selected their name yet */
+  if (action === "staffList") {
+    if (!qrBr) throw fail(q.t ? "qrbad" : "qr");
+    const staffListSnap = await db.collection("staff").orderBy("name").get();
+    return {
+      branch: { id: qrBr.id, name: qrBr.name },
+      date: nowIST().date,
+      staff: staffListSnap.docs.map((d) => ({ id: d.id, name: d.data().name, branch: d.data().branch || "" })),
+    };
+  }
+
   if (typeof sid !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(sid)) throw fail("nostaff");
 
-  const [staffSnap, cfgSnap] = await Promise.all([
-    db.collection("staff").doc(sid).get(),
-    db.collection("config").doc("main").get(),
-  ]);
+  const staffSnap = await db.collection("staff").doc(sid).get();
   if (!staffSnap.exists) throw fail("nostaff");
-  const s = staffSnap.data(), cfg = cfgSnap.exists ? cfgSnap.data() : {}, R = rulesOf(cfg);
+  const s = staffSnap.data();
   const now = nowIST(), nowMin = toMin(now.hm);
 
   // An admin opening a staff link (e.g. "Open link" in the admin page) only previews it:
   // the phone is not locked and nothing can be marked.
   const preview = await isAdminUid(request.auth?.uid);
-  const all = cfg.branches || [];
-
-  // The branch QR code that was scanned: { b: branch id, t: secret code printed in the QR }.
-  const q = request.data?.qr || {};
-  const qrBr = typeof q.t === "string" && q.t.length >= 16 ? all.find((b) => b.id === q.b && b.qr === q.t) || null : null;
 
   if (action === "hello") {
-    if (!preview) await bindDevice(sid, device);
     return { name: s.name, date: now.date, needGps: R.reqGps, needQr: R.reqQr, preview,
       qr: q.t ? (qrBr ? qrBr.name : false) : null };
   }
-  // in / out = start and end of the day; pout / pback = permission (step out during the shift, then come back)
-  if (!["in", "out", "pout", "pback"].includes(action)) throw new HttpsError("invalid-argument", "action");
+  // in / out / perm (time range) / pout / pback / leave
+  if (!["in", "out", "perm", "pout", "pback", "leave"].includes(action)) throw new HttpsError("invalid-argument", "action");
   if (preview) throw fail("admin");
-  await bindDevice(sid, device);
   if (!all.length) throw fail("nobranch");
 
   // 1. Branch QR code (main check): the mark must come from scanning a branch's current QR.
@@ -206,30 +213,49 @@ exports.attendance = onCall({ region: REGION }, async (request) => {
   // 3. Home branch only (optional).
   if (R.homeOnly && br.id !== s.branch) throw fail("home");
 
-  // 4. Time window, from the server clock.
+  // 4. Time window, from the server clock (only enforced if > 0).
   const shift = shiftFor(s, cfg);
   if (action === "in") {
     const inMin = toMin(shift.in);
-    if (nowMin < inMin - R.earlyMin) throw fail("early", { opens: fromMin(inMin - R.earlyMin) });
-    if (nowMin > inMin + R.inCutoff) throw fail("closed");
+    if (R.earlyMin > 0 && nowMin < inMin - R.earlyMin) throw fail("early", { opens: fromMin(inMin - R.earlyMin) });
+    if (R.inCutoff > 0 && nowMin > inMin + R.inCutoff) throw fail("closed");
   }
 
-  // 5. Save once — one IN and one OUT per staff per day.
+  // 5. Save attendance (IN / OUT / Permission / Leave).
   const ref = db.collection("att").doc(`${now.date}_${sid}`);
   const netRec = { ip, net, branch: onWifi.includes(br) ? br.id : "" };
   const via = R.reqQr ? "qr" : "link";
+  const hmRe = /^([01]\d|2[0-3]):[0-5]\d$/;
   return db.runTransaction(async (tx) => {
     const cur = (await tx.get(ref)).data() || {};
-    if (cur.leave) throw fail("leave");
-    if (action === "in") {
+    if (action === "leave") {
+      if (cur.leave) throw fail("leave");
+      const reason = String(request.data?.reason || "").replace(/\s+/g, " ").trim().slice(0, 100);
+      tx.set(ref, {
+        sid, name: s.name, date: now.date, month: now.date.slice(0, 7),
+        leave: true, leaveReason: reason, leaveAt: FieldValue.serverTimestamp(), leaveBy: "self", leaveVia: via, leaveBranch: br.id,
+      }, { merge: true });
+    } else if (cur.leave) {
+      throw fail("leave");
+    } else if (action === "in") {
       if (cur.in) throw fail("donein");
       tx.set(ref, {
         sid, name: s.name, date: now.date, month: now.date.slice(0, 7),
         in: now.hm, inAt: FieldValue.serverTimestamp(), inGeo: geo, inNet: netRec, inBy: "self", inVia: via, inBranch: br.id,
         inShift: shift.in, // saved so "Late" stays correct even if the branch time changes later
       }, { merge: true });
+    } else if (action === "perm") {
+      if (cur.out) throw fail("doneout");
+      const from = String(request.data?.from || "").trim();
+      const to = String(request.data?.to || "").trim();
+      if (!hmRe.test(from) || !hmRe.test(to) || to <= from) throw fail("permrange");
+      const perms = Array.isArray(cur.perms) ? cur.perms.slice() : [];
+      if (perms.length >= 6) throw fail("permmax");
+      const reason = String(request.data?.reason || "").replace(/\s+/g, " ").trim().slice(0, 100);
+      perms.push({ out: from, back: to, outAt: Date.now(), backAt: Date.now(), reason, branch: br.id, via });
+      tx.set(ref, { sid, name: s.name, date: now.date, month: now.date.slice(0, 7), perms }, { merge: true });
     } else if (action === "pout" || action === "pback") {
-      // Permission: allowed only between IN and OUT; one open permission at a time, at most 6 a day.
+      // Legacy permission toggle (still supported)
       if (!cur.in) throw fail("noin");
       if (cur.out) throw fail("doneout");
       const perms = Array.isArray(cur.perms) ? cur.perms.slice() : [];
@@ -243,13 +269,13 @@ exports.attendance = onCall({ region: REGION }, async (request) => {
         if (!open) throw fail("noperm");
         Object.assign(open, { back: now.hm, backAt: Date.now() });
       }
-      tx.set(ref, { perms }, { merge: true });
+      tx.set(ref, { sid, name: s.name, date: now.date, month: now.date.slice(0, 7), perms }, { merge: true });
     } else {
-      if (!cur.in) throw fail("noin");
       if (cur.out) throw fail("doneout");
       const perms = Array.isArray(cur.perms) ? cur.perms : [];
       if (perms.length && !perms[perms.length - 1].back) throw fail("permopen", { since: perms[perms.length - 1].out });
       tx.set(ref, {
+        sid, name: s.name, date: now.date, month: now.date.slice(0, 7),
         out: now.hm, outAt: FieldValue.serverTimestamp(), outGeo: geo, outNet: netRec, outBy: "self", outVia: via, outBranch: br.id,
         outShift: shift.out,
       }, { merge: true });
