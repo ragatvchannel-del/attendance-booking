@@ -481,6 +481,7 @@ const EN = {
  "இந்தப் பக்கம் வேறு ஆப்பின் உள்ளே திறந்துள்ளது. உங்கள் போனை சரியாக அடையாளம் காண Chrome-இல் திறக்கவும்.":"This page opened inside another app. Open it in Chrome so your phone is recognised correctly.",
  "பணி நேரம்":"Shift","இன்றைய IN":"Today's IN","இன்னும் இல்லை":"Not yet","பர்மிஷன் பயன்படுத்தியது":"Permission used","நிமி":"min",
  "இந்த போன் ஏற்கனவே வேறு ஊழியருக்கு பூட்டப்பட்டுள்ளது. அட்மினைத் தொடர்பு கொள்ளவும்.":"This phone is already locked to another staff member. Contact the admin.",
+ "இந்த போன் இவருக்கு பூட்டப்பட்டுள்ளது: ":"This phone is locked to: ","அட்மின் பேனலில் இவருக்கு “போன் ரீசெட்” அழுத்தவும்.":"Ask the admin to press “Phone reset” for this person.",
  "இந்த QR-ஐ பிரான்ச் வரவேற்பு போன்/திரையில் திறந்து வைக்கவும் (30 வினாடிக்கு ஒருமுறை தானாக மாறும்). “புதிய QR” அழுத்தினால் பழையது வேலை செய்யாது.":"Open this on a branch reception phone/screen (refreshes every 30s). Pressing “New QR” invalidates old screens.",
  "ஸ்கேன் செய்த பிரான்ச்: ":"Scanned branch: ","QR ✓ ":"QR ✓ ",
  "ரத்து":"Cancel","இந்த போன் நம்பர் ஏற்கனவே உள்ளது: ":"This phone number already belongs to: ","அனுப்புகிறது…":"Sending…",
@@ -546,7 +547,9 @@ function reasonMsg(r,x={}){
     case 'qrbad': return L('இந்த QR பழையது அல்லது தவறானது. பிரான்ச்சில் உள்ள புதிய QR-ஐ ஸ்கேன் செய்யவும்.');
     case 'qrexp': return L('இந்த QR காலாவதியாகிவிட்டது (5 நிமிடம்). பிரான்ச் திரையில் உள்ள புதிய QR-ஐ ஸ்கேன் செய்யவும்.');
     case 'relink': return L('இந்த போன் ரீசெட் செய்யப்பட்டது. QR-ஐ மீண்டும் ஸ்கேன் செய்து உங்கள் பெயரைத் தேர்வு செய்யவும்.');
-    case 'deviceused': return L('இந்த போன் ஏற்கனவே வேறு ஊழியருக்கு பூட்டப்பட்டுள்ளது. அட்மினைத் தொடர்பு கொள்ளவும்.');
+    case 'deviceused': return x.other
+      ? L('இந்த போன் இவருக்கு பூட்டப்பட்டுள்ளது: ')+x.other+'. '+L('அட்மின் பேனலில் இவருக்கு “போன் ரீசெட்” அழுத்தவும்.')
+      : L('இந்த போன் ஏற்கனவே வேறு ஊழியருக்கு பூட்டப்பட்டுள்ளது. அட்மினைத் தொடர்பு கொள்ளவும்.');
     case 'nosid': return L('முதலில் உங்கள் வருகை லிங்க்கை (WhatsApp-இல் வந்தது) இந்த போனில் ஒருமுறை திறக்கவும். பிறகு QR-ஐ மீண்டும் ஸ்கேன் செய்யவும்.');
   }
   return r;
@@ -1103,7 +1106,7 @@ async function staffMode(){
     /* same when the admin pressed "Phone reset" for the remembered person (server says 'relink') */
     if(er.reason==='relink'){ try{ if(savedSid()===staffId) localStorage.removeItem(SIDKEY); }catch{} }
     if((er.reason==='nostaff'||er.reason==='relink') && SID_SAVED){ try{ localStorage.removeItem(SIDKEY); }catch{} location.reload(); return; }
-    onLang=()=>{ $('sDate').textContent=fmtDate(d); $('sName').textContent=er.reason==='device'?L('போன் பூட்டப்பட்டுள்ளது'):L('லிங்க் தவறானது'); btn.textContent=L('நிர்வாகத்தைத் தொடர்பு கொள்ளவும்'); showMsg(); };
+    onLang=()=>{ $('sDate').textContent=fmtDate(d); $('sName').textContent=(er.reason==='device'||er.reason==='deviceused'||er.reason==='relink')?L('போன் பூட்டப்பட்டுள்ளது'):L('லிங்க் தவறானது'); btn.textContent=L('நிர்வாகத்தைத் தொடர்பு கொள்ளவும்'); showMsg(); };
     last={er}; onLang(); return;
   }
   /* remember who uses this phone, so scanning a branch QR later knows the staff member */

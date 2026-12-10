@@ -198,9 +198,18 @@ async function bindDevice(B, sid, device, saved) {
     // make the phone forget that person instead of re-locking it.
     if (saved === true && !locked) throw fail("relink");
     if (locked && dd.key !== device) throw fail("device");
-    if (o.exists && o.data().sid !== sid) throw fail("deviceused");
+    // This phone is recorded as another person's. Only refuse if that lock is still real: the person
+    // exists and their lock still points at this phone. Otherwise (deleted / reset / re-locked
+    // elsewhere) the record is stale and is taken over.
+    let takeOwner = !o.exists;
+    const other = o.exists ? o.data().sid : null;
+    if (other && other !== sid) {
+      const [od, os] = await Promise.all([tx.get(B.collection("devices").doc(other)), tx.get(B.collection("staff").doc(other))]);
+      if (os.exists && od.exists && od.data().key === device) throw fail("deviceused", { other: os.data().name || "" });
+      takeOwner = true;
+    }
     if (!locked) tx.set(ref, { key: device, at: FieldValue.serverTimestamp() });
-    if (!o.exists) tx.set(ownerRef, { sid, at: FieldValue.serverTimestamp() });
+    if (takeOwner) tx.set(ownerRef, { sid, at: FieldValue.serverTimestamp() });
   });
 }
 
