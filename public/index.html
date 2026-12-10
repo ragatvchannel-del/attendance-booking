@@ -835,11 +835,11 @@ $('qrNew').onclick=()=>{ const k=$('qrNew').dataset;
 $('qrPrint').onclick=()=>{
   const w=window.open('','_blank'); if(!w) return toast(L('அச்சிட பாப்-அப் அனுமதிக்கவும்'));
   const name=esc($('qrName').textContent);
-  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${name} — QR</title></head><body style="font-family:sans-serif;text-align:center;padding:24px">
+  w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${name} — QR</title><\/head><body style="font-family:sans-serif;text-align:center;padding:24px">
     <h1 style="font-size:44px;margin:0 0 8px">${name}</h1>
     <p style="font-size:24px;margin:0">வருகைப் பதிவு செய்ய ஸ்கேன் செய்யவும்</p><p style="font-size:20px;margin:4px 0 16px">Scan to mark attendance</p>
     <div style="width:min(70vw,60vh);margin:auto">${$('qrImg').innerHTML.replace('<svg','<svg style="width:100%;height:auto"')}</div>
-    </body></html>`);
+    <\/body><\/html>`);
   w.document.close(); setTimeout(()=>w.print(),400);
 };
 $('brT').addEventListener('click',async e=>{
