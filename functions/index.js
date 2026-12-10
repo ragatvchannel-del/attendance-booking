@@ -191,12 +191,15 @@ async function bindDevice(B, sid, device, saved) {
   const ownerRef = B.collection("deviceOwners").doc(device);
   await db.runTransaction(async (tx) => {
     const [d, o] = await Promise.all([tx.get(ref), tx.get(ownerRef)]);
-    // The phone used the staff ID it remembered (QR scan, no personal link), but the admin has
-    // pressed "Phone reset" since: make the phone forget that person instead of re-locking it.
-    if (saved === true && !d.exists) throw fail("relink");
-    if (d.exists && d.data().key !== device) throw fail("device");
+    const dd = d.exists ? d.data() : null, locked = !!(dd && dd.key);
+    // "Phone reset" was pressed: the old phone (its key kept in `revoked`) may not take this person back.
+    if (!locked && dd && dd.revoked === device) throw fail("relink");
+    // The phone used the staff ID it remembered (QR scan, no personal link) but the lock is gone:
+    // make the phone forget that person instead of re-locking it.
+    if (saved === true && !locked) throw fail("relink");
+    if (locked && dd.key !== device) throw fail("device");
     if (o.exists && o.data().sid !== sid) throw fail("deviceused");
-    if (!d.exists) tx.set(ref, { key: device, at: FieldValue.serverTimestamp() });
+    if (!locked) tx.set(ref, { key: device, at: FieldValue.serverTimestamp() });
     if (!o.exists) tx.set(ownerRef, { sid, at: FieldValue.serverTimestamp() });
   });
 }
@@ -358,6 +361,22 @@ exports.attendance = onCall({ region: REGION }, async (request) => {
 });
 
 /** Admin only: save the public IP of the Wi-Fi the admin is connected to, for one branch. */
+/** Admin "Phone reset": free the staff member's phone lock and block that old phone from re-locking.
+ *  Pressing it again while no phone is locked clears the block (same phone may be used again). */
+exports.resetDevice = onCall({ region: REGION }, async (request) => {
+  const tid = await adminTenant(request.auth?.uid);
+  if (!tid) throw new HttpsError("permission-denied", "Admin only");
+  const sid = request.data?.sid;
+  if (typeof sid !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(sid)) throw new HttpsError("invalid-argument", "sid");
+  const B = base(tid), ref = B.collection("devices").doc(sid);
+  await db.runTransaction(async (tx) => {
+    const d = await tx.get(ref), old = d.exists ? d.data().key || null : null;
+    if (old) tx.delete(B.collection("deviceOwners").doc(old));
+    tx.set(ref, { key: null, revoked: old, at: FieldValue.serverTimestamp() });
+  });
+  return { ok: true };
+});
+
 exports.registerWifi = onCall({ region: REGION }, async (request) => {
   const tid = await adminTenant(request.auth?.uid);
   if (!tid) throw new HttpsError("permission-denied", "Admin only");
