@@ -21,6 +21,7 @@ const { defineSecret, defineString } = require("firebase-functions/params");
 const { initializeApp } = require("firebase-admin/app");
 const { getFirestore, FieldValue } = require("firebase-admin/firestore");
 const logger = require("firebase-functions/logger");
+const crypto = require("crypto");
 
 initializeApp();
 const db = getFirestore();
@@ -77,7 +78,8 @@ const rulesOf = (cfg) => ({
   earlyMin: num(cfg.earlyMin, 0),   // 0 = no time window restriction
   inCutoff: num(cfg.inCutoff, 0),   // 0 = no cutoff restriction
   maxAcc: num(cfg.maxAcc, 100),     // reject GPS readings less accurate than this (metres)
-  reqQr: bool(cfg.reqQr, true),     // main check: scan the branch's printed QR code
+  reqQr: bool(cfg.reqQr, true),     // main check: scan the branch's QR code
+  rotQr: bool(cfg.rotQr, true),     // 30-second rotating QR (blocks photo/WhatsApp duplication)
   reqWifi: bool(cfg.reqWifi, false), // optional extra: branch Wi-Fi
   reqGps: bool(cfg.reqGps, false),   // optional extra: GPS inside the branch radius
   homeOnly: bool(cfg.homeOnly, false),
@@ -125,14 +127,39 @@ async function isAdminUid(uid) {
   return (await db.collection("admins").doc(uid).get()).exists;
 }
 
-/** Lock a staff link to the first phone that uses it. The admin can reset it (deletes devices/{sid}). */
+/** 30-second rotating QR token (HMAC-SHA256) and verification. */
+function qrToken(secret, branchId, slot) {
+  return crypto.createHmac("sha256", String(secret)).update(`${branchId}:${slot}`).digest("hex").slice(0, 16);
+}
+function verifyQr(all, q, rotOnly) {
+  if (!q || typeof q.t !== "string" || q.t.length < 16) return { br: null, reason: "qr" };
+  const b = all.find((x) => x.id === q.b && typeof x.qr === "string" && x.qr.length >= 16);
+  if (!b) return { br: null, reason: "qrbad" };
+  if (q.slot !== undefined && q.slot !== null && q.slot !== "") {
+    const slot = Number(q.slot);
+    if (!Number.isInteger(slot)) return { br: null, reason: "qrbad" };
+    const nowSlot = Math.floor(Date.now() / 30000);
+    if (Math.abs(nowSlot - slot) > 1) return { br: null, reason: "qrexp" };
+    const expected = qrToken(b.qr, b.id, slot);
+    const a = Buffer.from(expected, "utf8"), c = Buffer.from(String(q.t), "utf8");
+    if (a.length !== c.length || !crypto.timingSafeEqual(a, c)) return { br: null, reason: "qrbad" };
+    return { br: b, reason: null };
+  }
+  if (rotOnly) return { br: null, reason: "qrexp" };
+  return b.qr === q.t ? { br: b, reason: null } : { br: null, reason: "qrbad" };
+}
+
+/** Strict 1-to-1 phone lock: 1 staff <-> 1 phone. Admin can reset via devices/{sid}. */
 async function bindDevice(sid, device) {
   if (typeof device !== "string" || !/^[a-f0-9]{32}$/.test(device)) throw fail("device");
   const ref = db.collection("devices").doc(sid);
+  const ownerRef = db.collection("deviceOwners").doc(device);
   await db.runTransaction(async (tx) => {
-    const d = await tx.get(ref);
+    const [d, o] = await Promise.all([tx.get(ref), tx.get(ownerRef)]);
+    if (d.exists && d.data().key !== device) throw fail("device");
+    if (o.exists && o.data().sid !== sid) throw fail("deviceused");
     if (!d.exists) tx.set(ref, { key: device, at: FieldValue.serverTimestamp() });
-    else if (d.data().key !== device) throw fail("device");
+    if (!o.exists) tx.set(ownerRef, { sid, at: FieldValue.serverTimestamp() });
   });
 }
 
@@ -143,11 +170,12 @@ exports.attendance = onCall({ region: REGION }, async (request) => {
   const cfg = cfgSnap.exists ? cfgSnap.data() : {}, R = rulesOf(cfg);
   const all = cfg.branches || [];
   const q = request.data?.qr || {};
-  const qrBr = typeof q.t === "string" && q.t.length >= 16 ? all.find((b) => b.id === q.b && b.qr === q.t) || null : null;
+  const qrCheck = verifyQr(all, q, R.rotQr);
+  const qrBr = qrCheck.br;
 
   /* When a staff member scans a branch QR on a phone that hasn't selected their name yet */
   if (action === "staffList") {
-    if (!qrBr) throw fail(q.t ? "qrbad" : "qr");
+    if (!qrBr) throw fail(qrCheck.reason || "qr");
     const staffListSnap = await db.collection("staff").orderBy("name").get();
     return {
       branch: { id: qrBr.id, name: qrBr.name },
@@ -168,18 +196,20 @@ exports.attendance = onCall({ region: REGION }, async (request) => {
   const preview = await isAdminUid(request.auth?.uid);
 
   if (action === "hello") {
+    if (!preview) await bindDevice(sid, device);
     return { name: s.name, date: now.date, needGps: R.reqGps, needQr: R.reqQr, preview,
-      qr: q.t ? (qrBr ? qrBr.name : false) : null };
+      qr: q.t ? (qrBr ? qrBr.name : false) : null, qrReason: qrCheck.reason };
   }
   // in / out / perm (time range) / pout / pback / leave
   if (!["in", "out", "perm", "pout", "pback", "leave"].includes(action)) throw new HttpsError("invalid-argument", "action");
   if (preview) throw fail("admin");
+  await bindDevice(sid, device);
   if (!all.length) throw fail("nobranch");
 
   // 1. Branch QR code (main check): the mark must come from scanning a branch's current QR.
   let br = null;
   if (R.reqQr) {
-    if (!qrBr) throw fail(q.t ? "qrbad" : "qr");
+    if (!qrBr) throw fail(qrCheck.reason || "qr");
     br = qrBr;
   }
 

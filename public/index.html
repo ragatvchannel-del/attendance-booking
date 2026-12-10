@@ -171,6 +171,7 @@ input:disabled{opacity:.6}
     <label>IN முடிவு (நிமிடம் பின்)<input id="inCutoff" type="number" min="0" max="720" step="15" value="0"></label>
     <label>GPS அதிகபட்ச பிழை (மீ)<input id="maxAcc" type="number" min="10" max="1000" step="10" value="100"></label>
     <label class="chk"><input id="reqQr" type="checkbox" checked> <span>பிரான்ச் QR ஸ்கேன் கட்டாயம்</span></label>
+    <label class="chk"><input id="rotQr" type="checkbox" checked> <span>30 வினாடி சுழலும் QR</span></label>
     <label class="chk"><input id="reqWifi" type="checkbox"> <span>பிரான்ச் Wi-Fi கட்டாயம்</span></label>
     <label class="chk"><input id="reqGps" type="checkbox"> <span>GPS கட்டாயம்</span></label>
     <label class="chk"><input id="homeOnly" type="checkbox"> <span>சொந்த பிரான்ச்சில் மட்டும்</span></label>
@@ -221,16 +222,30 @@ select{border:1px solid var(--line);background:var(--bg);color:var(--ink);paddin
 </style>
 <style>
 #qrBox{position:fixed;inset:0;z-index:60;background:rgba(10,25,45,.55);display:flex;align-items:center;justify-content:center;padding:16px}
-#qrBox>div{background:#fff;border-radius:16px;padding:22px;width:min(420px,100%);max-height:100%;overflow:auto;text-align:center}
+#qrBox>div{background:#fff;color:#10202e;border-radius:16px;padding:22px;width:min(420px,100%);max-height:100%;overflow:auto;text-align:center}
 #qrImg{width:min(300px,80vw);margin:10px auto}#qrImg svg{width:100%;height:auto;display:block}
 #qrBox .acts{justify-content:center;margin-top:12px}
+#qrDisplay{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px 16px;background:var(--blue);color:#fff;text-align:center}
+#qrDisplay .dcard{background:#fff;color:#10202e;border-radius:22px;max-width:440px;width:100%;padding:26px 22px;box-shadow:0 16px 48px rgba(0,0,0,.25)}
+#dQr{width:min(310px,78vw);margin:14px auto}#dQr svg{width:100%;height:auto;display:block}
+.dbar{height:8px;border-radius:99px;background:#e1e7ec;overflow:hidden;margin:10px 0 6px}
+.dbar i{display:block;height:100%;background:#0b4f8a;transition:width .9s linear}
 </style>
+<div id="qrDisplay" class="hide"><div class="dcard">
+  <div class="hosp" style="color:#0b4f8a">சேலம் விக்னேஷ் ஹாஸ்பிட்டல்</div>
+  <h1 id="dName" style="font-size:28px;margin:6px 0 2px">…</h1>
+  <div id="dClock" style="font-size:28px;font-weight:800;font-variant-numeric:tabular-nums;color:#0b4f8a">--:--</div>
+  <div id="dQr"></div>
+  <div class="dbar"><i id="dBar" style="width:100%"></i></div>
+  <div class="muted" id="dCount" style="color:#5b6b78;font-weight:600">30s</div>
+  <p class="muted" style="color:#5b6b78;font-size:14px;margin:8px 0 0">வருகைப் பதிவு செய்ய ஸ்கேன் செய்யவும்</p>
+</div></div>
 <div id="qrBox" class="hide"><div>
   <h2 id="qrName" style="margin:0"></h2>
   <div class="muted">வருகைப் பதிவு செய்ய ஸ்கேன் செய்யவும்</div>
   <div id="qrImg"></div>
-  <p class="muted" style="font-size:13px;margin:0">இந்த QR-ஐ பிரான்ச் நுழைவாயிலில் ஒட்டவும். ஊழியர் முதலில் தங்கள் லிங்க்கை ஒருமுறை போனில் திறந்திருக்க வேண்டும். “புதிய QR” அழுத்தினால் பழைய அச்சு வேலை செய்யாது.</p>
-  <div class="acts"><button id="qrPrint" type="button">அச்சிடு</button><button id="qrNew" type="button" class="ghost">புதிய QR</button><button id="qrClose" type="button" class="ghost">மூடு</button></div>
+  <p class="muted" style="font-size:13px;margin:0">இந்த QR-ஐ பிரான்ச் வரவேற்பு போன்/திரையில் திறந்து வைக்கவும் (30 வினாடிக்கு ஒருமுறை தானாக மாறும்). “புதிய QR” அழுத்தினால் பழையது வேலை செய்யாது.</p>
+  <div class="acts"><button id="qrLive" type="button">நேரடி QR திரை</button><button id="qrPrint" type="button" class="ghost">அச்சிடு</button><button id="qrNew" type="button" class="ghost">புதிய QR</button><button id="qrClose" type="button" class="ghost">மூடு</button></div>
 </div></div>
 <div id="staffView" class="hide">
   <div class="card">
@@ -432,6 +447,10 @@ const EN = {
  "QR ஸ்கேன் தேவை":"QR scan needed",
  "முதலில் உங்கள் வருகை லிங்க்கை (WhatsApp-இல் வந்தது) இந்த போனில் ஒருமுறை திறக்கவும். பிறகு QR-ஐ மீண்டும் ஸ்கேன் செய்யவும்.":"First open your attendance link (the one sent on WhatsApp) once on this phone. Then scan the QR again.",
  "போன் பதிவு இல்லை":"Phone not registered",
+ "30 வினாடி சுழலும் QR":"30s rotating QR","நேரடி QR திரை":"Live QR Screen",
+ "இந்த QR காலாவதியாகிவிட்டது (30 வினாடி). பிரான்ச் திரையில் உள்ள புதிய QR-ஐ ஸ்கேன் செய்யவும்.":"This QR code expired (30s). Scan the live QR on the branch screen.",
+ "இந்த போன் ஏற்கனவே வேறு ஊழியருக்கு பூட்டப்பட்டுள்ளது. அட்மினைத் தொடர்பு கொள்ளவும்.":"This phone is already locked to another staff member. Contact the admin.",
+ "இந்த QR-ஐ பிரான்ச் வரவேற்பு போன்/திரையில் திறந்து வைக்கவும் (30 வினாடிக்கு ஒருமுறை தானாக மாறும்). “புதிய QR” அழுத்தினால் பழையது வேலை செய்யாது.":"Open this on a branch reception phone/screen (refreshes every 30s). Pressing “New QR” invalidates old screens.",
  "ஸ்கேன் செய்த பிரான்ச்: ":"Scanned branch: ","QR ✓ ":"QR ✓ ",
  "ரத்து":"Cancel","இந்த போன் நம்பர் ஏற்கனவே உள்ளது: ":"This phone number already belongs to: ","அனுப்புகிறது…":"Sending…",
  "<tr><td colspan=\"5\" class=\"muted\">ஞாயிறு — நினைவூட்டல் இல்லை</td></tr>":"<tr><td colspan=\"5\" class=\"muted\">Sunday — no reminders</td></tr>",
@@ -469,7 +488,7 @@ const BRANCHES = [
 const SAMPLE_BR = BRANCHES.map((b,i)=>({...b,radius:150,lat:[11.6643,11.6720,11.6780][i],lng:[78.1460,78.1550,78.1380][i]}));
 const hasLoc = b => Number.isFinite(b?.lat) && Number.isFinite(b?.lng);
 const DEF_CFG = {start:'10:00', end:'20:30', before:15, tpl:'attendance_reminder', autoSend:false, branches:[], url:APP_URL,
-  earlyMin:0, inCutoff:0, maxAcc:100, reqQr:true, reqWifi:false, reqGps:false, homeOnly:false};
+  earlyMin:0, inCutoff:0, maxAcc:100, reqQr:true, rotQr:true, reqWifi:false, reqGps:false, homeOnly:false};
 /* reason codes from the server (or the demo) → message in the current language */
 function reasonMsg(r,x={}){
   switch(r){
@@ -493,6 +512,8 @@ function reasonMsg(r,x={}){
     case 'permmax': return L('இன்றைக்கான அதிகபட்ச பர்மிஷன் (6) முடிந்தது. அட்மினைத் தொடர்பு கொள்ளவும்.');
     case 'qr': return L('பதிவு செய்ய பிரான்ச்சில் உள்ள QR கோடை ஸ்கேன் செய்யவும்');
     case 'qrbad': return L('இந்த QR பழையது அல்லது தவறானது. பிரான்ச்சில் உள்ள புதிய QR-ஐ ஸ்கேன் செய்யவும்.');
+    case 'qrexp': return L('இந்த QR காலாவதியாகிவிட்டது (30 வினாடி). பிரான்ச் திரையில் உள்ள புதிய QR-ஐ ஸ்கேன் செய்யவும்.');
+    case 'deviceused': return L('இந்த போன் ஏற்கனவே வேறு ஊழியருக்கு பூட்டப்பட்டுள்ளது. அட்மினைத் தொடர்பு கொள்ளவும்.');
     case 'nosid': return L('முதலில் உங்கள் வருகை லிங்க்கை (WhatsApp-இல் வந்தது) இந்த போனில் ஒருமுறை திறக்கவும். பிறகு QR-ஐ மீண்டும் ஸ்கேன் செய்யவும்.');
   }
   return r;
@@ -502,6 +523,27 @@ const rerr = (reason,details={}) => Object.assign(new Error(reasonMsg(reason,det
 const deviceKey = () => { try{ let k=localStorage.getItem('vh_dev');
   if(!/^[a-f0-9]{32}$/.test(k||'')){ k=[...crypto.getRandomValues(new Uint8Array(16))].map(b=>b.toString(16).padStart(2,'0')).join(''); localStorage.setItem('vh_dev',k); }
   return k; }catch{ return ''; } };
+
+/* 30-second rotating QR token (HMAC-SHA256) */
+async function qrToken(secret,branchId,slot){
+  const enc=new TextEncoder();
+  const key=await crypto.subtle.importKey('raw',enc.encode(String(secret)),{name:'HMAC',hash:'SHA-256'},false,['sign']);
+  const sig=await crypto.subtle.sign('HMAC',key,enc.encode(branchId+':'+slot));
+  return [...new Uint8Array(sig)].map(b=>b.toString(16).padStart(2,'0')).join('').slice(0,16);
+}
+async function verifyLocalQr(brs,qr,rotOnly){
+  if(!qr||typeof qr.t!=='string'||qr.t.length<16) return {br:null,reason:'qr'};
+  const b=brs.find(x=>x.id===qr.b&&(!x.qr||x.qr===qr.t||qr.slot!==undefined));
+  if(!b) return {br:null,reason:'qrbad'};
+  if(qr.slot!==undefined){
+    const nowSlot=Math.floor(Date.now()/30000);
+    if(Math.abs(nowSlot-qr.slot)>1) return {br:null,reason:'qrexp'};
+    if(b.qr){ const exp=await qrToken(b.qr,b.id,qr.slot); if(exp!==qr.t) return {br:null,reason:'qrbad'}; }
+    return {br,reason:null};
+  }
+  if(rotOnly&&b.qr) return {br:null,reason:'qrexp'};
+  return {br,reason:null};
+}
 
 /* ---------- storage: local demo or Firebase ---------- */
 function localStore(){
@@ -522,18 +564,18 @@ function localStore(){
     one:(id,cb)=>on(()=>cb(S.att[id]||null)),
     /* demo: QR-based flow (no GPS/Wi-Fi required) */
     staffList:async qr=>{
-      const brs=S.cfg.branches||[], q=qr?brs.find(b=>b.id===qr.b&&(!b.qr||b.qr===qr.t)):null;
-      if(qr&&!q) throw rerr('qrbad');
-      return {branch:q?{id:q.id,name:q.name}:null,date:today(),staff:Object.entries(S.staff).map(([id,s])=>({id,name:s.name,branch:s.branch||''})).sort((a,b)=>a.name.localeCompare(b.name))};
+      const brs=S.cfg.branches||[], q=await verifyLocalQr(brs,qr,!!S.cfg.rotQr);
+      if(qr&&!q.br) throw rerr(q.reason||'qrbad');
+      return {branch:q.br?{id:q.br.id,name:q.br.name}:null,date:today(),staff:Object.entries(S.staff).map(([id,s])=>({id,name:s.name,branch:s.branch||''})).sort((a,b)=>a.name.localeCompare(b.name))};
     },
     hello:async (sid,qr)=>{ const s=S.staff[sid]; if(!s) throw rerr('nostaff');
-      const brs=S.cfg.branches||[], q=qr?brs.find(b=>b.id===qr.b&&(!b.qr||b.qr===qr.t)):null;
-      return {name:s.name,date:today(),needGps:false,needQr:!!S.cfg.reqQr,qr:qr?(q?q.name:false):null,preview:false}; },
+      const brs=S.cfg.branches||[], q=qr?await verifyLocalQr(brs,qr,!!S.cfg.rotQr):{br:null,reason:null};
+      return {name:s.name,date:today(),needGps:false,needQr:!!S.cfg.reqQr,qr:qr?(q.br?q.br.name:false):null,qrReason:q.reason,preview:false}; },
     mark:async (sid,kind,pos,qr,reason,extra)=>{
       const s=S.staff[sid]; if(!s) throw rerr('nostaff');
-      const brs=S.cfg.branches||[];
-      let br=qr?brs.find(b=>b.id===qr.b&&(!b.qr||b.qr===qr.t)):null;
-      if(S.cfg.reqQr&&!br) throw rerr(qr?'qrbad':'qr');
+      const brs=S.cfg.branches||[], q=qr?await verifyLocalQr(brs,qr,!!S.cfg.rotQr):{br:null,reason:'qr'};
+      let br=q.br;
+      if(S.cfg.reqQr&&!br) throw rerr(q.reason||'qr');
       if(!br) br=brs.find(b=>b.id===s.branch)||brs[0]||{id:'',name:L('ஹாஸ்பிட்டல்')};
       const d=today(), id=d+'_'+sid, cur=S.att[id]||{}, t=hm(new Date()), via=S.cfg.reqQr?'qr':'link';
       if(kind==='leave'){
@@ -608,7 +650,11 @@ async function fireStore(){
       const extra=(await Promise.all([look('https://api.ipify.org?format=json'),look('https://api6.ipify.org?format=json')])).filter(Boolean);
       return call('registerWifi',{branch,extra});
     },
-    resetDevice:sid=>fs.collection('devices').doc(sid).delete(),
+    resetDevice:async sid=>{
+      const ref=fs.collection('devices').doc(sid), snap=await ref.get();
+      if(snap.exists&&snap.data().key) await fs.collection('deviceOwners').doc(snap.data().key).delete().catch(()=>{});
+      await ref.delete();
+    },
     staff:cb=>fs.collection('staff').orderBy('name').onSnapshot(s=>cb(list(s)),err),
     day:(d,cb)=>fs.collection('att').where('date','==',d).onSnapshot(s=>cb(list(s)),err),
     month:(m,cb)=>fs.collection('att').where('month','==',m).onSnapshot(s=>cb(list(s)),err),
@@ -655,13 +701,12 @@ const geoChip = g => !g ? '' : `<a class="geo${g.inside?'':' out'}" href="${esc(
 
 /* ---------- state ---------- */
 let store, staff=[], att=[], monthAtt=[], cfg={...DEF_CFG}, unDay, unMon;
-const hash=location.hash.slice(1), isAdmin=hash==='admin';
-/* #q-<branch>-<code> = the branch QR code. The staff member is the one whose personal link was opened on this phone. */
-/* QR link: ?q=<branch>-<code> (some scanner apps drop the "#…" part, so the query form is used; #q- still works) */
+const hash=location.hash.slice(1), isAdmin=hash==='admin', dispId=hash.startsWith('display-')?hash.slice(8):null;
+/* #q-<branch>-<code> or ?q=<branch>-<slot>-<token> = branch QR code */
 const qStr=new URLSearchParams(location.search).get('q')||(hash.startsWith('q-')?hash.slice(2):'');
-const qrM=qStr.match(/^([A-Za-z0-9_]{1,40})-([a-f0-9]{16,64})$/), qrScan=qrM?{b:qrM[1],t:qrM[2]}:null;
+const qrM=qStr.match(/^([A-Za-z0-9_]{1,40})-(?:(\d+)-)?([a-f0-9]{16,64})$/), qrScan=qrM?{b:qrM[1],...(qrM[2]?{slot:Number(qrM[2])}:{}),t:qrM[3]}:null;
 const savedSid=()=>{ try{ return localStorage.getItem('vh_sid')||''; }catch{ return ''; } };
-const staffId=isAdmin?null:(hash.startsWith('s-')?hash.slice(2):qrScan?savedSid():null);   // '' = QR scanned on a phone not registered yet
+const staffId=(isAdmin||dispId)?null:(hash.startsWith('s-')?hash.slice(2):qrScan?savedSid():null);   // '' = QR scanned on a phone not registered yet
 const isStaff=staffId!==null;
 $('day').value=today(); $('mon').value=today().slice(0,7);
 let staffById={}, rems=[], unRem;
@@ -799,8 +844,8 @@ function brTimeLock(){
 }
 function showCfg(){
   $('start').value=cfg.start||'10:00'; $('end').value=cfg.end||'20:30'; $('before').value=cfg.before??15; $('tpl').value=cfg.tpl||''; $('auto').checked=!!cfg.autoSend; $('appUrl').value=cfg.url||'';
-  $('earlyMin').value=cfg.earlyMin??15; $('inCutoff').value=cfg.inCutoff??120; $('maxAcc').value=cfg.maxAcc??100;
-  $('reqQr').checked=cfg.reqQr!==false; $('reqWifi').checked=!!cfg.reqWifi; $('reqGps').checked=!!cfg.reqGps; $('homeOnly').checked=!!cfg.homeOnly;
+  $('earlyMin').value=cfg.earlyMin??0; $('inCutoff').value=cfg.inCutoff??0; $('maxAcc').value=cfg.maxAcc??100;
+  $('reqQr').checked=cfg.reqQr!==false; $('rotQr').checked=cfg.rotQr!==false; $('reqWifi').checked=!!cfg.reqWifi; $('reqGps').checked=!!cfg.reqGps; $('homeOnly').checked=!!cfg.homeOnly;
   const opts=(cfg.branches||[]).map(b=>`<option value="${esc(b.id)}">${esc(b.name)}</option>`).join('');
   const fv=$('bf').value, hv=$('fBr').value;
   $('bf').innerHTML=L('<option value="">எல்லா பிரான்ச்களும்</option>')+opts; $('bf').value=fv;
@@ -876,10 +921,14 @@ async function showQr(id,fresh){
     b={...b,qr:code}; if(fresh) toast(L('புதிய QR உருவானது — இதை அச்சிட்டு பழையதை மாற்றவும்'));
   }
   try{ await loadQr(); }catch(er){ return toast(er.message); }
+  try{ localStorage.setItem('vh_disp_'+b.id,JSON.stringify({id:b.id,name:b.name,qr:b.qr})); }catch{}
   const q=qrcode(0,'M'); q.addData(appBase()+'?q='+b.id+'-'+b.qr); q.make();
   $('qrImg').innerHTML=q.createSvgTag({cellSize:8,margin:4,scalable:true});
   $('qrName').textContent=b.name; qrOpen=b.id; $('qrBox').classList.remove('hide');
 }
+$('qrLive').onclick=()=>{ if(!qrOpen) return; const b=(cfg.branches||[]).find(x=>x.id===qrOpen);
+  if(b?.qr){ try{localStorage.setItem('vh_disp_'+b.id,JSON.stringify({id:b.id,name:b.name,qr:b.qr}));}catch{} }
+  $('qrBox').classList.add('hide'); go('display-'+qrOpen); };
 $('qrClose').onclick=()=>{ $('qrBox').classList.add('hide'); qrOpen=null; };
 $('qrBox').onclick=e=>{ if(e.target===$('qrBox')) $('qrClose').onclick(); };
 $('qrNew').onclick=()=>{ const k=$('qrNew').dataset;
@@ -950,7 +999,7 @@ $('saveSet').onclick=$('saveRules').onclick=async()=>{
   if(u){ let ok=false; try{ const x=new URL(u); ok=x.protocol==='https:'&&!['localhost','127.0.0.1','::1','0.0.0.0'].includes(x.hostname); }catch{} if(!ok) return toast(shareLinkNote()); }
   await store.setCfg({start:$('start').value,end:$('end').value,before:Math.max(0,+$('before').value||0),tpl:$('tpl').value.trim()||'attendance_reminder',autoSend:$('auto').checked,url:$('appUrl').value.trim(),
     earlyMin:Math.max(0,+$('earlyMin').value||0),inCutoff:Math.max(0,+$('inCutoff').value||0),maxAcc:Math.max(10,+$('maxAcc').value||100),
-    reqQr:$('reqQr').checked,reqWifi:$('reqWifi').checked,reqGps:$('reqGps').checked,homeOnly:$('homeOnly').checked}).then(()=>syncStaff(cfg.branches||[],$('start').value,$('end').value)).then(()=>toast(L('சேமிக்கப்பட்டது'))).catch(er=>toast(er.message)); };
+    reqQr:$('reqQr').checked,rotQr:$('rotQr').checked,reqWifi:$('reqWifi').checked,reqGps:$('reqGps').checked,homeOnly:$('homeOnly').checked}).then(()=>syncStaff(cfg.branches||[],$('start').value,$('end').value)).then(()=>toast(L('சேமிக்கப்பட்டது'))).catch(er=>toast(er.message)); };
 $('day').onchange=()=>{ if(store){ subDay(); subRem(); } }; $('mon').onchange=()=>store&&subMon();
 
 /* ---------- staff check-in ---------- */
@@ -1001,7 +1050,7 @@ async function staffMode(){
   $('sGeo').textContent=geoNote();
   onLang=()=>{ $('sDate').textContent=fmtDate(d); $('sGeo').textContent=geoNote(); showMsg(); draw(); };
   if(info.preview) say({er:rerr('admin')});
-  else if(info.qr===false) say({er:rerr('qrbad')});
+  else if(info.qr===false) say({er:rerr(info.qrReason||'qrbad')});
   else if(!qrOk) say({er:rerr('qr')});
   const addMin=(t,m)=>{ const [h,mi]=(t||hm(new Date())).split(':').map(Number); const x=Math.min(1439,Math.max(0,h*60+mi+m)); return pad(Math.floor(x/60))+':'+pad(x%60); };
   const initPermTimes=()=>{ const now=hm(new Date()); $('pFrom').value=now; $('pTo').value=addMin(now,60); };
@@ -1058,11 +1107,39 @@ async function staffMode(){
   store.one(id,a=>{cur=a;draw();});
 }
 
+/* ---------- reception 30s rotating QR display ---------- */
+async function displayMode(){
+  ['adminTop','admin','staffSec','sumSec','staffView','landing'].forEach(i=>$(i).classList.add('hide'));
+  $('qrDisplay').classList.remove('hide');
+  let b=(cfg.branches||[]).find(x=>x.id===dispId);
+  if(!b){ try{ b=JSON.parse(localStorage.getItem('vh_disp_'+dispId)); }catch{} }
+  if(!b||!b.qr){ $('dName').textContent=L('லிங்க் தவறானது'); $('dCount').textContent=L('நிர்வாகத்தைத் தொடர்பு கொள்ளவும்'); return; }
+  $('dName').textContent=b.name;
+  try{ await loadQr(); }catch(er){ $('dCount').textContent=er.message; return; }
+  try{ if(navigator.wakeLock) navigator.wakeLock.request('screen').catch(()=>{}); }catch{}
+  let lastSlot=-1;
+  async function drawDisp(){
+    const now=Date.now(), slot=Math.floor(now/30000), rem=30-Math.floor((now%30000)/1000);
+    $('dClock').textContent=new Date(now).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit',second:'2-digit'});
+    $('dCount').textContent=rem+'s';
+    $('dBar').style.width=(rem/30*100)+'%';
+    if(slot!==lastSlot){
+      lastSlot=slot;
+      const tok=await qrToken(b.qr,b.id,slot);
+      const base=DEMO?(location.origin+location.pathname+'?demo&q='):(appBase()+'?q=');
+      const q=qrcode(0,'M'); q.addData(base+b.id+'-'+slot+'-'+tok); q.make();
+      $('dQr').innerHTML=q.createSvgTag({cellSize:8,margin:4,scalable:true});
+    }
+  }
+  drawDisp(); setInterval(drawDisp,1000);
+}
+
 /* ---------- start ---------- */
 async function start(){
   if(DEMO && (isStaff||isAdmin)) $('demoBar').classList.remove('hide');
   try{ store = DEMO ? localStore() : await fireStore(); }catch(er){ toast(L('இணைக்க முடியவில்லை: ')+er.message); return; }
   if(DEMO) subCfg();   // live version: settings are admin-only, loaded after sign-in (boot)
+  if(dispId) return displayMode();
   if(isStaff) return staffMode();
   if(!isAdmin) return;
   if(DEMO) return boot();   // demo data lives only in this browser — no login needed
@@ -1101,8 +1178,9 @@ function boot(){ if(!DEMO) subCfg(); store.staff(r=>{staff=r;staffById=Object.fr
 function go(h){ location.hash=h; location.reload(); }
 addEventListener('hashchange',()=>location.reload());
 $('toAdmin').onclick=()=>go('admin');
-if(isStaff || !isAdmin){ ['adminTop','admin','staffSec','sumSec'].forEach(i=>$(i).classList.add('hide')); }
-if(isStaff) $('staffView').classList.remove('hide');
+if(isStaff || dispId || !isAdmin){ ['adminTop','admin','staffSec','sumSec'].forEach(i=>$(i).classList.add('hide')); }
+if(dispId) $('qrDisplay').classList.remove('hide');
+else if(isStaff) $('staffView').classList.remove('hide');
 else if(!isAdmin){ $('landing').classList.remove('hide'); $('demoBar').classList.add('hide'); }
 start();
 }
