@@ -242,7 +242,9 @@ exports.attendance = onCall({ region: REGION }, async (request) => {
 
   if (action === "hello") {
     if (!preview) await bindDevice(B, sid, device, request.data?.saved);
+    const sh = shiftFor(s, cfg);
     return { org: cfg.orgName || "", name: s.name, date: now.date, needGps: R.reqGps, needQr: R.reqQr, preview,
+      shiftIn: sh.in, shiftOut: sh.out,
       qr: q.t ? (qrBr ? qrBr.name : false) : null, qrReason: qrCheck.reason };
   }
   // in / out / perm (time range) / pout / pback / leave

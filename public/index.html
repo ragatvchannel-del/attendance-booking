@@ -204,6 +204,7 @@ input:disabled{opacity:.6}
 .opts button[aria-pressed=true]{background:var(--blue);color:#fff;border-color:var(--blue)}
 .opts button:disabled{opacity:.35;cursor:not-allowed}
 .pbox{background:var(--card);border-radius:12px;padding:12px;margin:0 0 12px;text-align:left}
+.pshift{font-size:13px;line-height:1.6;margin:0 0 10px;padding:0 0 8px;border-bottom:1px solid rgba(255,255,255,.08)}
 .pquick{display:flex;gap:6px;margin-bottom:10px}
 .pquick button{flex:1;min-height:36px;font-size:13px;padding:0 8px;background:var(--bg);color:var(--ink);border:1px solid var(--line)}
 .ptimes{display:grid;grid-template-columns:1fr 1fr;gap:8px}
@@ -253,6 +254,7 @@ select{border:1px solid var(--line);background:var(--bg);color:var(--ink);paddin
     <div class="ctop"><button type="button" class="langT ghost">English</button></div>
     <div class="hosp" data-org>சேலம் விக்னேஷ் ஹாஸ்பிட்டல்</div>
     <h1 id="sName">…</h1><div class="muted" id="sDate"></div>
+    <div id="sInApp" class="pbox hide" style="margin-top:10px;text-align:center"><div id="sInAppTxt" style="font-size:13px;margin-bottom:8px"></div><a id="sInAppBtn" class="big" style="display:block;text-decoration:none">Chrome-இல் திற</a></div>
     <div class="clock" id="sClock">--:--</div>
     <div class="times"><div><span class="muted">IN (காலை)</span><b id="sIn">—</b></div><div><span class="muted">OUT (மாலை)</span><b id="sOut">—</b></div></div>
     <div id="sPick" class="hide">
@@ -268,6 +270,7 @@ select{border:1px solid var(--line);background:var(--bg);color:var(--ink);paddin
       <button type="button" data-k="leave" disabled>விடுப்பு<small>Leave</small></button>
     </div>
     <div id="sPermBox" class="pbox hide">
+      <div id="pShift" class="pshift"></div>
       <div class="pquick">
         <button type="button" class="ghost" data-pm="30">30 நிமி</button>
         <button type="button" class="ghost" data-pm="60">1 மணி</button>
@@ -473,6 +476,10 @@ const EN = {
  "30 வினாடி சுழலும் QR":"30s rotating QR","நேரடி QR திரை":"Live QR Screen",
  "இந்த QR காலாவதியாகிவிட்டது (5 நிமிடம்). பிரான்ச் திரையில் உள்ள புதிய QR-ஐ ஸ்கேன் செய்யவும்.":"This QR code expired (5 min). Scan the live QR on the branch screen again.",
  "இந்த போன் ரீசெட் செய்யப்பட்டது. QR-ஐ மீண்டும் ஸ்கேன் செய்து உங்கள் பெயரைத் தேர்வு செய்யவும்.":"This phone was reset. Scan the QR again and pick your name.",
+ "இது உங்கள் சொந்த போன் என்றால், மேலே உள்ள “Chrome-இல் திற” அழுத்தவும்.":"If this is your own phone, tap “Open in Chrome” above.",
+ "Chrome-இல் திற":"Open in Chrome","(அல்லது ⋮ மெனு → Chrome-இல் திற)":"(or ⋮ menu → Open in Chrome)",
+ "இந்தப் பக்கம் வேறு ஆப்பின் உள்ளே திறந்துள்ளது. உங்கள் போனை சரியாக அடையாளம் காண Chrome-இல் திறக்கவும்.":"This page opened inside another app. Open it in Chrome so your phone is recognised correctly.",
+ "பணி நேரம்":"Shift","இன்றைய IN":"Today's IN","இன்னும் இல்லை":"Not yet","பர்மிஷன் பயன்படுத்தியது":"Permission used","நிமி":"min",
  "இந்த போன் ஏற்கனவே வேறு ஊழியருக்கு பூட்டப்பட்டுள்ளது. அட்மினைத் தொடர்பு கொள்ளவும்.":"This phone is already locked to another staff member. Contact the admin.",
  "இந்த QR-ஐ பிரான்ச் வரவேற்பு போன்/திரையில் திறந்து வைக்கவும் (30 வினாடிக்கு ஒருமுறை தானாக மாறும்). “புதிய QR” அழுத்தினால் பழையது வேலை செய்யாது.":"Open this on a branch reception phone/screen (refreshes every 30s). Pressing “New QR” invalidates old screens.",
  "ஸ்கேன் செய்த பிரான்ச்: ":"Scanned branch: ","QR ✓ ":"QR ✓ ",
@@ -518,7 +525,7 @@ function reasonMsg(r,x={}){
   switch(r){
     case 'nostaff': return L('லிங்க் தவறானது');
     case 'licence': return L('இந்த ஹாஸ்பிட்டலின் லைசென்ஸ் முடிந்துவிட்டது. அட்மினைத் தொடர்பு கொள்ளவும்.');
-    case 'device': return L('இந்த லிங்க் வேறு போனில் பூட்டப்பட்டுள்ளது. அட்மினிடம் “போன் ரீசெட்” கேட்கவும்.');
+    case 'device': return L('இந்த லிங்க் வேறு போனில் பூட்டப்பட்டுள்ளது. அட்மினிடம் “போன் ரீசெட்” கேட்கவும்.')+(IN_APP?' '+L('இது உங்கள் சொந்த போன் என்றால், மேலே உள்ள “Chrome-இல் திற” அழுத்தவும்.'):'');
     case 'admin': return L('இது அட்மின் முன்னோட்டம் — இங்கு பதிவு செய்ய முடியாது. ஊழியர் சார்பாக பதிவு செய்ய அட்மின் பேனலில் “IN பதிவு” பயன்படுத்தவும்.');
     case 'wifi': return L('பிரான்ச் Wi-Fi-இல் இணைத்த பின் மீண்டும் முயலவும். மொபைல் டேட்டா / வேறு Wi-Fi ஏற்கப்படாது.')+(x.ip?' ('+L('உங்கள் நெட்வொர்க்: ')+x.ip+')':'');
     case 'nogps': return L('இடம் தேவை. GPS-ஐ ஆன் செய்து Location அனுமதி தரவும்.');
@@ -596,7 +603,9 @@ function localStore(){
     },
     hello:async (sid,qr)=>{ const s=S.staff[sid]; if(!s) throw rerr('nostaff');
       const brs=S.cfg.branches||[], q=qr?await verifyLocalQr(brs,qr,!!S.cfg.rotQr):{br:null,reason:null};
-      return {name:s.name,date:today(),needGps:false,needQr:!!S.cfg.reqQr,qr:qr?(q.br?q.br.name:false):null,qrReason:q.reason,preview:false}; },
+      const b=brs.find(x=>x.id===s.branch), on=!!(b&&b.timeOn&&b.inTime&&b.outTime);
+      return {name:s.name,date:today(),needGps:false,needQr:!!S.cfg.reqQr,qr:qr?(q.br?q.br.name:false):null,qrReason:q.reason,preview:false,
+        shiftIn:on?b.inTime:(S.cfg.start||'10:00'),shiftOut:on?b.outTime:(S.cfg.end||'20:30')}; },
     mark:async (sid,kind,pos,qr,reason,extra)=>{
       const s=S.staff[sid]; if(!s) throw rerr('nostaff');
       const brs=S.cfg.branches||[], q=qr?await verifyLocalQr(brs,qr,!!S.cfg.rotQr):{br:null,reason:'qr'};
@@ -740,6 +749,14 @@ const SIDKEY='vh_sid'+(TID==='main'?'':'_'+TID);
 const LOGIN_DOMAIN='users.vhattendance.app';                         // must match core.js and functions/index.js
 const orgName=()=>cfg.orgName||(TID==='main'?L('சேலம் விக்னேஷ் ஹாஸ்பிட்டல்'):(TEN?.name||BRAND.name||''));
 function paintOrg(n){ n=n||((TID!=='main'||cfg.orgName)?orgName():''); if(n) document.querySelectorAll('[data-org]').forEach(e=>e.textContent=n); }
+/* "Open in Chrome" passes the #part as ?h= (an Android intent link can't carry a #): put it back */
+{ const sp=new URLSearchParams(location.search), h=sp.get('h');
+  if(h&&!location.hash){ sp.delete('h'); history.replaceState(null,'',location.pathname+(sp.toString()?'?'+sp:'')+'#'+h); } }
+/* Android in-app browsers (Google app / Lens, Instagram, Facebook…) keep their own storage, so the phone lock
+   sees a "different phone" there. Staff are asked to open the page in Chrome instead. */
+const IN_APP=/Android/i.test(navigator.userAgent)&&(/; wv\)/.test(navigator.userAgent)||/GSA\//.test(navigator.userAgent));
+const chromeUrl=()=>{ const sp=new URLSearchParams(location.search); if(location.hash) sp.set('h',location.hash.slice(1));
+  return 'intent://'+location.host+location.pathname+(sp.toString()?'?'+sp:'')+'#Intent;scheme=https;package=com.android.chrome;end'; };
 const hash=location.hash.slice(1), isAdmin=hash==='admin', dispId=hash.startsWith('display-')?hash.slice(8):null;
 /* #q-<branch>-<code> or ?q=<branch>-<slot>-<token> = branch QR code */
 const qStr=new URLSearchParams(location.search).get('q')||(hash.startsWith('q-')?hash.slice(2):'');
@@ -1048,6 +1065,12 @@ async function staffMode(){
   if(DEMO){ const bl=$('backLink'); bl.classList.remove('hide'); bl.onclick=e=>{e.preventDefault();location.href=location.pathname+'?demo#admin';}; }
   const tick=()=>$('sClock').textContent=new Date().toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit'}); tick(); setInterval(tick,15000);
   const btn=$('sBtn'), box=$('sMsg');
+  if(IN_APP&&!DEMO){ $('sInApp').classList.remove('hide'); $('sInAppBtn').href=chromeUrl();
+    const inAppTxt=()=>{ $('sInAppTxt').textContent=L('இந்தப் பக்கம் வேறு ஆப்பின் உள்ளே திறந்துள்ளது. உங்கள் போனை சரியாக அடையாளம் காண Chrome-இல் திறக்கவும்.')+' '+L('(அல்லது ⋮ மெனு → Chrome-இல் திற)');
+      $('sDate').textContent=fmtDate(today()); $('sName').textContent=orgName(); };
+    /* stop here: going on would lock this person to the in-app browser, and Chrome would then look like "another phone" */
+    $('sOpts').classList.add('hide'); btn.classList.add('hide'); $('sGeo').textContent='';
+    onLang=inAppTxt; inAppTxt(); return; }
   /* last message is kept as data so it can be re-shown in the other language */
   let last=null;
   const kindName=k=>k==='in'?'IN':k==='out'?'OUT':k==='perm'?L('பர்மிஷன்'):k==='leave'?L('விடுப்பு'):k==='pout'?L('பர்மிஷன் தொடக்கம்'):L('பர்மிஷன் முடிவு');
@@ -1136,6 +1159,10 @@ async function staffMode(){
     if(!sel&&!blocked){ if(op) sel='perm'; }
     opts.forEach(o=>{ o.disabled=blocked||!can[o.dataset.k]; o.setAttribute('aria-pressed',String(sel===o.dataset.k)); });
     $('sPermBox').classList.toggle('hide',blocked||sel!=='perm'||!!op);
+    /* shift times + today's IN and permission used, shown while choosing the permission range */
+    const used=permMin(a);
+    $('pShift').innerHTML=`<div>${L('பணி நேரம்')}: <b>${t12(info.shiftIn)}</b> – <b>${t12(info.shiftOut)}</b></div>`
+      +`<div>${L('இன்றைய IN')}: <b>${a?.in?t12(a.in):L('இன்னும் இல்லை')}</b>${used?` · ${L('பர்மிஷன் பயன்படுத்தியது')}: <b>${used} ${L('நிமி')}</b>`:''}</div>`;
     $('sReason').classList.toggle('hide',blocked||(sel!=='perm'&&sel!=='leave')||!!op);
     if(busy) return;
     btn.disabled=true;
