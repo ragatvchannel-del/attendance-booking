@@ -471,7 +471,8 @@ const EN = {
  "முதலில் உங்கள் வருகை லிங்க்கை (WhatsApp-இல் வந்தது) இந்த போனில் ஒருமுறை திறக்கவும். பிறகு QR-ஐ மீண்டும் ஸ்கேன் செய்யவும்.":"First open your attendance link (the one sent on WhatsApp) once on this phone. Then scan the QR again.",
  "போன் பதிவு இல்லை":"Phone not registered",
  "30 வினாடி சுழலும் QR":"30s rotating QR","நேரடி QR திரை":"Live QR Screen",
- "இந்த QR காலாவதியாகிவிட்டது (30 வினாடி). பிரான்ச் திரையில் உள்ள புதிய QR-ஐ ஸ்கேன் செய்யவும்.":"This QR code expired (30s). Scan the live QR on the branch screen.",
+ "இந்த QR காலாவதியாகிவிட்டது (5 நிமிடம்). பிரான்ச் திரையில் உள்ள புதிய QR-ஐ ஸ்கேன் செய்யவும்.":"This QR code expired (5 min). Scan the live QR on the branch screen again.",
+ "இந்த போன் ரீசெட் செய்யப்பட்டது. QR-ஐ மீண்டும் ஸ்கேன் செய்து உங்கள் பெயரைத் தேர்வு செய்யவும்.":"This phone was reset. Scan the QR again and pick your name.",
  "இந்த போன் ஏற்கனவே வேறு ஊழியருக்கு பூட்டப்பட்டுள்ளது. அட்மினைத் தொடர்பு கொள்ளவும்.":"This phone is already locked to another staff member. Contact the admin.",
  "இந்த QR-ஐ பிரான்ச் வரவேற்பு போன்/திரையில் திறந்து வைக்கவும் (30 வினாடிக்கு ஒருமுறை தானாக மாறும்). “புதிய QR” அழுத்தினால் பழையது வேலை செய்யாது.":"Open this on a branch reception phone/screen (refreshes every 30s). Pressing “New QR” invalidates old screens.",
  "ஸ்கேன் செய்த பிரான்ச்: ":"Scanned branch: ","QR ✓ ":"QR ✓ ",
@@ -536,7 +537,8 @@ function reasonMsg(r,x={}){
     case 'permmax': return L('இன்றைக்கான அதிகபட்ச பர்மிஷன் (6) முடிந்தது. அட்மினைத் தொடர்பு கொள்ளவும்.');
     case 'qr': return L('பதிவு செய்ய பிரான்ச்சில் உள்ள QR கோடை ஸ்கேன் செய்யவும்');
     case 'qrbad': return L('இந்த QR பழையது அல்லது தவறானது. பிரான்ச்சில் உள்ள புதிய QR-ஐ ஸ்கேன் செய்யவும்.');
-    case 'qrexp': return L('இந்த QR காலாவதியாகிவிட்டது (30 வினாடி). பிரான்ச் திரையில் உள்ள புதிய QR-ஐ ஸ்கேன் செய்யவும்.');
+    case 'qrexp': return L('இந்த QR காலாவதியாகிவிட்டது (5 நிமிடம்). பிரான்ச் திரையில் உள்ள புதிய QR-ஐ ஸ்கேன் செய்யவும்.');
+    case 'relink': return L('இந்த போன் ரீசெட் செய்யப்பட்டது. QR-ஐ மீண்டும் ஸ்கேன் செய்து உங்கள் பெயரைத் தேர்வு செய்யவும்.');
     case 'deviceused': return L('இந்த போன் ஏற்கனவே வேறு ஊழியருக்கு பூட்டப்பட்டுள்ளது. அட்மினைத் தொடர்பு கொள்ளவும்.');
     case 'nosid': return L('முதலில் உங்கள் வருகை லிங்க்கை (WhatsApp-இல் வந்தது) இந்த போனில் ஒருமுறை திறக்கவும். பிறகு QR-ஐ மீண்டும் ஸ்கேன் செய்யவும்.');
   }
@@ -561,7 +563,7 @@ async function verifyLocalQr(brs,qr,rotOnly){
   if(!b) return {br:null,reason:'qrbad'};
   if(qr.slot!==undefined){
     const nowSlot=Math.floor(Date.now()/30000);
-    if(Math.abs(nowSlot-qr.slot)>2) return {br:null,reason:'qrexp'};
+    if(nowSlot-qr.slot>10||qr.slot-nowSlot>2) return {br:null,reason:'qrexp'};   // valid 5 min after scanning
     if(b.qr){ const exp=await qrToken(b.qr,b.id,qr.slot); if(exp!==qr.t) return {br:null,reason:'qrbad'}; }
     return {br:b,reason:null};
   }
@@ -671,8 +673,8 @@ async function fireStore(){
     tenantWatch:cb=>fs.collection('tenants').doc(TID).onSnapshot(s=>cb(s.exists?{id:s.id,...s.data()}:null),()=>{}),
     brandWatch:cb=>fs.collection('brand').doc('main').onSnapshot(s=>cb(s.exists?s.data():{}),()=>{}),
     staffList:qr=>call('attendance',{action:'staffList',qr,tenantId:TID}),
-    hello:(sid,qr)=>call('attendance',{action:'hello',sid,device:deviceKey(),qr,tenantId:TID}),
-    mark:(sid,kind,pos,qr,reason,extra)=>call('attendance',{action:kind,sid,device:deviceKey(),qr,reason,tenantId:TID,...(extra||{}),...(pos||{})}),
+    hello:(sid,qr)=>call('attendance',{action:'hello',sid,device:deviceKey(),qr,saved:SID_SAVED,tenantId:TID}),
+    mark:(sid,kind,pos,qr,reason,extra)=>call('attendance',{action:kind,sid,device:deviceKey(),qr,reason,saved:SID_SAVED,tenantId:TID,...(extra||{}),...(pos||{})}),
     registerWifi:async branch=>{
       /* look up this Wi-Fi's IPv4 and IPv6 address too: phones often use the other one */
       const look=u=>Promise.race([fetch(u).then(r=>r.json()).then(j=>j.ip),new Promise(r=>setTimeout(()=>r(''),4000))]).catch(()=>'');
@@ -744,6 +746,7 @@ const qrM=qStr.match(/^([A-Za-z0-9_]{1,40})-(?:(\d+)-)?([a-f0-9]{16,64})$/), qrS
 const savedSid=()=>{ try{ return localStorage.getItem(SIDKEY)||''; }catch{ return ''; } };
 const staffId=(isAdmin||dispId)?null:(hash.startsWith('s-')?hash.slice(2):qrScan?savedSid():null);   // '' = QR scanned on a phone not registered yet
 const isStaff=staffId!==null;
+const SID_SAVED=!!staffId&&!hash.startsWith('s-');   // staff ID came from this phone's memory (QR scan), not a personal link
 $('day').value=today(); $('mon').value=today().slice(0,7);
 let staffById={}, rems=[], unRem;
 const brOf = s => (cfg.branches||[]).find(b=>b.id===s?.branch);
@@ -1073,7 +1076,8 @@ async function staffMode(){
   try{ info=await store.hello(staffId,qrScan||undefined); d=info.date||d; if(info.org) paintOrg(info.org); }
   catch(er){
     /* QR scan with a saved staff ID that no longer exists (staff deleted/re-added): forget it and show the name picker */
-    if(er.reason==='nostaff' && qrScan && !hash.startsWith('s-')){ try{ localStorage.removeItem(SIDKEY); }catch{} location.reload(); return; }
+    /* same when the admin pressed "Phone reset" for the remembered person (server says 'relink') */
+    if((er.reason==='nostaff'||er.reason==='relink') && SID_SAVED){ try{ localStorage.removeItem(SIDKEY); }catch{} location.reload(); return; }
     onLang=()=>{ $('sDate').textContent=fmtDate(d); $('sName').textContent=er.reason==='device'?L('போன் பூட்டப்பட்டுள்ளது'):L('லிங்க் தவறானது'); btn.textContent=L('நிர்வாகத்தைத் தொடர்பு கொள்ளவும்'); showMsg(); };
     last={er}; onLang(); return;
   }

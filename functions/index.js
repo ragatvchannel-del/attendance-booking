@@ -161,6 +161,7 @@ async function adminTenant(uid) {
 }
 
 /** 30-second rotating QR token (HMAC-SHA256) and verification. */
+const QR_VALID_SLOTS = 10;   // 5 minutes after the QR was shown
 function qrToken(secret, branchId, slot) {
   return crypto.createHmac("sha256", String(secret)).update(`${branchId}:${slot}`).digest("hex").slice(0, 16);
 }
@@ -172,7 +173,8 @@ function verifyQr(all, q, rotOnly) {
     const slot = Number(q.slot);
     if (!Number.isInteger(slot)) return { br: null, reason: "qrbad" };
     const nowSlot = Math.floor(Date.now() / 30000);
-    if (Math.abs(nowSlot - slot) > 2) return { br: null, reason: "qrexp" };
+    // A scanned QR stays valid for 5 minutes (10 × 30 s), so staff have time to submit; 1 min of clock slack ahead.
+    if (nowSlot - slot > QR_VALID_SLOTS || slot - nowSlot > 2) return { br: null, reason: "qrexp" };
     const expected = qrToken(b.qr, b.id, slot);
     const a = Buffer.from(expected, "utf8"), c = Buffer.from(String(q.t), "utf8");
     if (a.length !== c.length || !crypto.timingSafeEqual(a, c)) return { br: null, reason: "qrbad" };
@@ -183,12 +185,15 @@ function verifyQr(all, q, rotOnly) {
 }
 
 /** Strict 1-to-1 phone lock: 1 staff <-> 1 phone. Admin can reset via devices/{sid}. */
-async function bindDevice(B, sid, device) {
+async function bindDevice(B, sid, device, saved) {
   if (typeof device !== "string" || !/^[a-f0-9]{32}$/.test(device)) throw fail("device");
   const ref = B.collection("devices").doc(sid);
   const ownerRef = B.collection("deviceOwners").doc(device);
   await db.runTransaction(async (tx) => {
     const [d, o] = await Promise.all([tx.get(ref), tx.get(ownerRef)]);
+    // The phone used the staff ID it remembered (QR scan, no personal link), but the admin has
+    // pressed "Phone reset" since: make the phone forget that person instead of re-locking it.
+    if (saved === true && !d.exists) throw fail("relink");
     if (d.exists && d.data().key !== device) throw fail("device");
     if (o.exists && o.data().sid !== sid) throw fail("deviceused");
     if (!d.exists) tx.set(ref, { key: device, at: FieldValue.serverTimestamp() });
@@ -233,14 +238,14 @@ exports.attendance = onCall({ region: REGION }, async (request) => {
   const preview = await isAdminUid(request.auth?.uid, tid);
 
   if (action === "hello") {
-    if (!preview) await bindDevice(B, sid, device);
+    if (!preview) await bindDevice(B, sid, device, request.data?.saved);
     return { org: cfg.orgName || "", name: s.name, date: now.date, needGps: R.reqGps, needQr: R.reqQr, preview,
       qr: q.t ? (qrBr ? qrBr.name : false) : null, qrReason: qrCheck.reason };
   }
   // in / out / perm (time range) / pout / pback / leave
   if (!["in", "out", "perm", "pout", "pback", "leave"].includes(action)) throw new HttpsError("invalid-argument", "action");
   if (preview) throw fail("admin");
-  await bindDevice(B, sid, device);
+  await bindDevice(B, sid, device, request.data?.saved);
   if (!all.length) throw fail("nobranch");
 
   // 1. Branch QR code (main check): the mark must come from scanning a branch's current QR.
