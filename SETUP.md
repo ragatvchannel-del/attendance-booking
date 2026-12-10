@@ -148,3 +148,42 @@ Sent / failed status shows in the admin page under **இன்றைய WhatsApp
 - Cloud Functions use the Admin SDK and are not limited by the rules.
 
 GPS works only over HTTPS — Firebase Hosting gives that.
+
+---
+
+## Super admin / Reseller / Licence keys (added)
+
+Files: `public/panel.html` (super admin + reseller panel), `public/core.js` (panel logic, Firebase config),
+`public/index.html` (hospital admin login now = Username + Password + Serial key), `functions/index.js`, `firestore.rules`.
+
+**Vignesh Hospital keeps all its data.** It is hospital `main`: its data stays where it is (root `config`, `staff`, `att` …).
+New hospitals get their own data under `tenants/<id>/…`. Their staff / QR links carry `?t=<id>`; Vignesh links are unchanged.
+
+### One-time setup
+1. Firebase console → Authentication → Sign-in method → **Email/Password** must be enabled (it already is for the old admin login).
+2. Set the setup secret, then deploy everything:
+   ```bash
+   firebase functions:secrets:set SETUP_CODE      # any private word
+   firebase deploy --only hosting,functions,firestore:rules
+   ```
+3. Open `https://attendance-booking-site.web.app/panel.html` → **முதல் முறை அமைப்பு** → enter SETUP_CODE + your username + password → this creates the **super admin** (works only once).
+4. Log in to the panel. **மாஸ்டர் பிராண்ட்** → name, colour, support phone, key prefix.
+5. **கீ** → create one key (e.g. Unlimited or 1 Year) in your own stock.
+6. **அட்மின்கள்** → hospital name "சேலம் விக்னேஷ் ஹாஸ்பிட்டல்", username, password, that key, and tick
+   **இது விக்னேஷ் ஹாஸ்பிட்டல் (இப்போதுள்ள தரவு அப்படியே)**. From now on Vignesh's admin logs in at `#admin` with Username + Password + Serial key.
+   Until you do step 6, the old e-mail admin login keeps working without a key.
+
+### Every day
+* **Keys:** Unlimited / 1 Year / 1 Month / Trial (1–7 days). Choose how many and whose stock (yours or a reseller's) — that is how you sell keys to resellers.
+* **Resellers:** create login → they see only their own key stock and their own hospitals, and can create hospital admins from their stock.
+* **Hospital admins:** create from the panel → send Username + Password + Serial key on WhatsApp.
+* Days start on the admin's first login. Renew adds days from today or the current end date. Expired → admin page locks, staff marking and reminders stop for that hospital.
+
+### Three separate panels
+| Panel | Address | Who |
+|---|---|---|
+| Super admin | `/super.html` | only the super admin |
+| Reseller | `/reseller.html` | only resellers |
+| Hospital admin | `/#admin` | hospital admins (Username + Password + Serial key) |
+
+Each page lets in only its own role. `/panel.html` now just opens `/super.html`.

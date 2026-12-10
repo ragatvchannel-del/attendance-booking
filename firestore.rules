@@ -1,46 +1,82 @@
 rules_version = '2';
-// Vignesh Hospital Attendance - security rules
+// VH Attendance — security rules (multi-hospital)
 //
-// Admin = a Firebase Auth user whose UID has a document in the "admins" collection
-//         (create it by hand in the Firebase console - see SETUP.md).
-// Staff = no login. They mark IN / OUT only through the "attendance" Cloud Function,
-//         which checks branch Wi-Fi, GPS, time window, phone lock and server time.
-//         Staff cannot write to the database directly at all.
-// Cloud Functions use the Admin SDK, which is not limited by these rules.
+// Hospital "main" = Vignesh Hospital: its data stays at the root (config, staff, att, remind, devices, deviceOwners).
+// Every other hospital: tenants/<id>/config, staff, att, remind, devices, deviceOwners.
+// Hospital admin = users/<uid> with role "admin" and tenantId, or (main only) the old admins/<uid> list.
+// Staff = no login. They mark IN / OUT only through the "attendance" Cloud Function.
+// Accounts, serial keys and licences are changed only by Cloud Functions (Admin SDK is not limited by these rules).
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    function isAdmin() {
-      return request.auth != null
-        && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    function signedIn() { return request.auth != null; }
+    function userPath() { return /databases/$(database)/documents/users/$(request.auth.uid); }
+    function hasUser() { return signedIn() && exists(userPath()); }
+    function me() { return get(userPath()).data; }
+    function isSuper() { return hasUser() && me().role == 'super' && me().active == true; }
+    function isReseller() { return hasUser() && me().role == 'reseller' && me().active == true; }
+    function tenantPath(t) { return /databases/$(database)/documents/tenants/$(t); }
+    function isTenantAdmin(t) {
+      return signedIn() && (
+        (hasUser() && me().role == 'admin' && me().active == true && me().tenantId == t)
+        || (t == 'main' && !hasUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)))
+      );
+    }
+    // main without a licence document = old mode (allowed); otherwise active and not expired
+    function licenceOk(t) {
+      return (t == 'main' && !exists(tenantPath(t)))
+        || (exists(tenantPath(t))
+            && get(tenantPath(t)).data.active == true
+            && get(tenantPath(t)).data.activatedAt != null
+            && (get(tenantPath(t)).data.expiresAt == null || get(tenantPath(t)).data.expiresAt > request.time.toMillis()));
+    }
+    function canRead(t) { return isTenantAdmin(t); }
+    function canWrite(t) { return isTenantAdmin(t) && licenceOk(t); }
+
+    /* ---------- licence system ---------- */
+    match /brand/{doc} { allow read: if true; allow write: if isSuper(); }
+    match /users/{uid} {
+      allow read: if signedIn() && (request.auth.uid == uid || isSuper() || (isReseller() && resource.data.parent == request.auth.uid));
+      allow write: if false;
+    }
+    match /keys/{key} {
+      allow read: if isSuper() || (isReseller() && resource.data.owner == request.auth.uid);
+      allow write: if false;
     }
 
-    // Admin accounts - managed only from the Firebase console.
+    /* ---------- old admin list (Vignesh) ---------- */
     match /admins/{uid} {
       allow get: if request.auth != null && request.auth.uid == uid;
       allow list, write: if false;
     }
 
-    // Settings, branches (with their Wi-Fi IPs), staff list, reminder log - admin only.
-    match /config/{doc}  { allow read, write: if isAdmin(); }
-    match /staff/{sid}   { allow read, write: if isAdmin(); }
-    match /remind/{id}   { allow read, write: if isAdmin(); }
-
-    // Phone lock per staff member. Written only by the server; admin can read or reset (delete).
-    match /devices/{sid} {
-      allow read, delete: if isAdmin();
-      allow create, update: if false;
-    }
-    match /deviceOwners/{key} {
-      allow read, delete: if isAdmin();
-      allow create, update: if false;
-    }
-
-    // Attendance: id = "<date>_<staffId>". The staff page only watches its own record.
-    // All staff marking goes through the Cloud Function; admins may edit (manual mark, leave).
+    /* ---------- hospital "main" (Vignesh) — root collections ---------- */
+    match /config/{doc}  { allow read: if canRead('main'); allow write: if canWrite('main'); }
+    match /staff/{sid}   { allow read: if canRead('main'); allow write: if canWrite('main'); }
+    match /remind/{id}   { allow read: if canRead('main'); allow write: if canWrite('main'); }
+    match /devices/{sid} { allow read: if canRead('main'); allow delete: if canWrite('main'); allow create, update: if false; }
+    match /deviceOwners/{key} { allow read: if canRead('main'); allow delete: if canWrite('main'); allow create, update: if false; }
     match /att/{id} {
-      allow get: if true;
-      allow list, write: if isAdmin();
+      allow get: if true;                      // the staff page watches its own record
+      allow list: if canRead('main');
+      allow write: if canWrite('main');        // admin manual mark / leave
+    }
+
+    /* ---------- every other hospital ---------- */
+    match /tenants/{t} {
+      allow read: if isSuper() || (isReseller() && resource.data.reseller == request.auth.uid) || isTenantAdmin(t);
+      allow write: if false;
+
+      match /config/{doc}  { allow read: if canRead(t); allow write: if canWrite(t); }
+      match /staff/{sid}   { allow read: if canRead(t); allow write: if canWrite(t); }
+      match /remind/{id}   { allow read: if canRead(t); allow write: if canWrite(t); }
+      match /devices/{sid} { allow read: if canRead(t); allow delete: if canWrite(t); allow create, update: if false; }
+      match /deviceOwners/{key} { allow read: if canRead(t); allow delete: if canWrite(t); allow create, update: if false; }
+      match /att/{id} {
+        allow get: if true;
+        allow list: if canRead(t);
+        allow write: if canWrite(t);
+      }
     }
   }
 }

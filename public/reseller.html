@@ -1,0 +1,442 @@
+<!DOCTYPE html>
+<html lang="ta" data-panel="reseller">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reseller Panel</title>
+<meta name="claude:search" content="Licence control panel for a staff attendance software: the super admin sets the master brand, generates serial keys (unlimited, 1 year, 1 month, trial 1–7 days), sells key stock to resellers and creates hospital admin logins; resellers create admins from their own stock and renew licences. Key register tables with status chips, blue and white console look.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Mukta+Malar:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: calm licence office — exact, nothing decorative
+   IDEA: a serial-key register: stock by type, then a ledger of every key and who holds it
+   PICTURE: brand band with live counts → tabbed ledgers (keys, resellers, hospitals, brand)
+   COLOUR/TYPE: master-brand colour band (default hospital blue), white, amber for keys; Mukta Malar, keys in tabular mono
+   LAYOUT: band + counts → tabs → form card on top of each ledger → table */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1620);--ink:light-dark(#10202e,#e6eef5);--mute:light-dark(#5b6b78,#93a4b2);--line:light-dark(#e1e7ec,#22313f);--brand:#0b4f8a;--soft:light-dark(#eef4fa,#162a3d);--card:light-dark(#f6f8fa,#121e2a);--ok:light-dark(#1d7a4c,#5fd39a);--bad:light-dark(#c63d31,#ff8a7d);--warn:light-dark(#8a5a00,#f2c24f);--key:light-dark(#a35a00,#ffc46b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Mukta Malar",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3.5vw,44px) max(5vw,16px)}.wrap{max-width:1240px;margin:auto}
+h1,h2{margin:0;line-height:1.1;text-wrap:balance}h2{font-size:24px}
+button,input,select{font:inherit;font-size:16px;min-height:44px;border-radius:10px}
+button{border:0;background:var(--brand);color:#fff;padding:0 16px;cursor:pointer;font-weight:600}button.ghost{background:var(--soft);color:var(--ink)}button:disabled{opacity:.5;cursor:default}
+input,select{border:1px solid var(--line);background:var(--bg);color:var(--ink);padding:0 12px;width:100%}
+:focus-visible{outline:3px solid #f08a5d;outline-offset:2px}
+.hide{display:none!important}.muted{color:var(--mute);font-size:14px}.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse}th,td{padding:10px 8px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle}th{font-size:14px;color:var(--mute);font-weight:600}
+.k{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace;font-size:14px;letter-spacing:.02em;white-space:nowrap;color:var(--key);font-weight:600}
+.n{text-align:right;font-variant-numeric:tabular-nums}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@media(max-width:600px){table{font-size:14px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flow-root;border:0;padding:3px 0;padding-inline-start:7.5em;text-align:start}.stack td::before{content:attr(data-l);float:inline-start;width:7em;margin-inline-start:-7.5em;color:var(--mute);font-size:13px}.stack td:empty{display:none}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+
+<style>
+.demo{background:#f08a5d;color:#1a0f08;text-align:center;padding:8px 16px;font-size:14px;font-weight:600}
+#login{min-height:100vh;display:grid;place-items:center;padding:24px 16px;background:var(--brand)}
+#login{gap:16px}#login form{background:var(--bg);border-radius:18px;padding:26px 22px;width:min(400px,100%);display:grid;gap:12px;box-shadow:0 20px 50px rgba(0,0,0,.25)}
+#login .bn{font-size:28px;font-weight:800;color:var(--brand)}:root[data-theme=dark] #login .bn{color:#8cc4f2}
+#login label{font-size:14px;color:var(--mute);display:grid;gap:4px}#login .err{color:var(--bad);font-weight:600;min-height:1.4em}
+.dhint{background:var(--card);border-radius:10px;padding:10px 12px;font-size:13px;line-height:1.5}.dhint b{font-family:ui-monospace,Menlo,monospace}
+.langT{background:transparent;border:1px solid currentColor;color:inherit;min-height:38px;border-radius:99px;font-size:14px;padding:0 14px}
+</style>
+<div class="demo hide" id="demoBar"><span data-en="Demo — data is saved in this browser only. Fill FIREBASE_CONFIG in core.js for the live version.">டெமோ — தரவு இந்த browser-இல் மட்டும் சேமிக்கப்படும். உண்மையான பதிப்புக்கு core.js-இல் FIREBASE_CONFIG நிரப்பவும்.</span></div>
+<section id="login" class="hide">
+  <form id="loginF" autocomplete="on">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><span class="bn" id="lBrand">VH Attendance</span><button type="button" class="langT ghost">English</button></div>
+    <b data-en="Reseller login">ரீசெல்லர் லாகின்</b>
+    <label><span data-en="Username">Username</span><input id="lUser" autocomplete="username" required autocapitalize="none"></label>
+    <label><span data-en="Password">Password</span><input id="lPass" type="password" autocomplete="current-password" required></label>
+    <button id="lBtn"><span data-en="Log in">உள்நுழை</span></button>
+    <div class="err" id="lErr" role="alert"></div>
+    <div class="dhint hide" id="lDemo"><span data-en="Demo logins:">டெமோ லாகின்:</span><br>Reseller: <b>salemsoft</b> / <b>reseller123</b></div>
+    <a class="muted" href="index.html#admin" data-en="Hospital admin? Log in here →">ஹாஸ்பிட்டல் அட்மினா? இங்கே லாகின் செய்யவும் →</a>
+    <a class="muted hide" href="#" id="toSetup" data-en="First-time setup (create super admin)">முதல் முறை அமைப்பு (சூப்பர் அட்மின் உருவாக்க)</a>
+  </form>
+  <form id="setupF" class="hide" autocomplete="off">
+    <b data-en="Create the first super admin">முதல் சூப்பர் அட்மினை உருவாக்கவும்</b>
+    <p class="muted" style="margin:0" data-en="Works only once, with the SETUP_CODE secret you set on the server.">சர்வரில் அமைத்த SETUP_CODE உடன், ஒரே ஒரு முறை மட்டும் வேலை செய்யும்.</p>
+    <label><span>Setup code</span><input id="suCode" required></label>
+    <label><span data-en="Your name">உங்கள் பெயர்</span><input id="suName"></label>
+    <label><span>Username</span><input id="suUser" required autocapitalize="none"></label>
+    <label><span>Password</span><input id="suPass" type="password" required autocomplete="new-password"></label>
+    <button><span data-en="Create super admin">சூப்பர் அட்மின் உருவாக்கு</span></button>
+    <div class="err" id="suErr" role="alert"></div>
+  </form>
+</section>
+
+<style>
+.top{background:var(--brand);color:#fff}
+.top .row{display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between}
+.top h1{font-size:clamp(26px,4vw,40px);font-weight:800}.top .sub{opacity:.85}
+.chip{display:inline-block;background:rgba(255,255,255,.16);border-radius:99px;padding:2px 12px;font-size:14px;font-weight:600;margin-top:6px}
+.top .tb{display:flex;gap:8px;flex-wrap:wrap}.top .tb button{background:rgba(255,255,255,.14);color:#fff;border:1px solid rgba(255,255,255,.4);min-height:40px}
+.counts{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:12px;margin-top:22px}
+.c{background:rgba(255,255,255,.1);border-radius:14px;padding:14px 16px;font-size:14px}
+.c b{display:block;font-size:clamp(28px,5vw,46px);line-height:1;font-weight:800;font-variant-numeric:tabular-nums;margin-bottom:4px}
+.c.g b{color:#8ff0bd}.c.w b{color:#ffe08a}.c.r b{color:#ffb3a8}
+@media(max-width:760px){.counts{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.counts .c:last-child{grid-column:span 2}}
+.tabs{display:flex;gap:6px;overflow-x:auto;margin-top:20px}
+.tabs a{flex:none;color:#fff;text-decoration:none;padding:10px 16px;border-radius:12px 12px 0 0;font-weight:600;background:rgba(255,255,255,.08);min-height:44px;display:flex;align-items:center;gap:8px}
+.tabs a.on{background:var(--bg);color:var(--ink)}.tabs a i{font-style:normal;font-size:13px;background:rgba(255,255,255,.2);border-radius:99px;padding:0 8px}.tabs a.on i{background:var(--soft)}
+.top.band{padding-bottom:0}
+</style>
+<div id="app" class="hide">
+<header class="top band">
+  <div class="wrap">
+    <div class="row">
+      <div><h1 id="hBrand">VH Attendance</h1><div class="sub" id="hTag"></div><span class="chip" id="hRole"></span></div>
+      <div class="tb"><button type="button" class="langT">English</button><button type="button" id="outBtn"><span data-en="Log out">வெளியேறு</span></button></div>
+    </div>
+    <div class="counts" id="counts"></div>
+    <nav class="tabs" id="tabs" aria-label="Sections"></nav>
+  </div>
+</header>
+
+<style>
+.card{background:var(--card);border-radius:14px;padding:16px;margin:14px 0 18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;align-items:end}
+.grid label{font-size:14px;color:var(--mute);display:grid;gap:4px}
+.stock{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 4px}
+.stock span{background:var(--soft);border-radius:99px;padding:4px 12px;font-size:14px;font-variant-numeric:tabular-nums}.stock b{color:var(--key)}
+.st{display:inline-block;padding:2px 10px;border-radius:99px;font-size:13px;font-weight:600;white-space:nowrap}
+.s-ok{background:color-mix(in srgb,var(--ok) 15%,transparent);color:var(--ok)}.s-w{background:color-mix(in srgb,var(--warn) 18%,transparent);color:var(--warn)}
+.s-bad{background:color-mix(in srgb,var(--bad) 15%,transparent);color:var(--bad)}.s-n{background:var(--soft);color:var(--ink)}.s-key{background:color-mix(in srgb,var(--key) 16%,transparent);color:var(--key)}
+.acts{display:flex;flex-wrap:wrap;gap:6px}.acts button{min-height:38px;padding:0 10px;font-size:14px}
+.filt{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.filt select,.filt input{width:auto;flex:1 1 150px}
+.out{background:var(--bg);border:2px dashed var(--key);border-radius:12px;padding:12px;margin-top:12px}
+.out ol{margin:8px 0;padding-left:1.6em;max-height:260px;overflow:auto}
+.sec h2{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+</style>
+<main class="band wrap" style="padding-top:22px">
+
+  <!-- KEYS -->
+  <section class="sec" id="s-keys">
+    <h2><span data-en="Serial keys">சீரியல் கீ</span></h2>
+    <div class="stock" id="stock"></div>
+    <form class="card grid su" id="genF">
+      <label><span data-en="Key type">கீ வகை</span><select id="gType"></select></label>
+      <label id="gDaysL"><span data-en="Trial days (1–7)">ட்ரையல் நாட்கள் (1–7)</span><input id="gDays" type="number" min="1" max="7" value="7"></label>
+      <label><span data-en="How many keys">எத்தனை கீ</span><input id="gCount" type="number" min="1" max="500" value="1"></label>
+      <label><span data-en="For (stock)">யாருக்கு (ஸ்டாக்)</span><select id="gOwner"></select></label>
+      <label><span data-en="Note (optional)">குறிப்பு (விருப்பம்)</span><input id="gNote" maxlength="80" placeholder="Invoice #, payment…" data-enph="Invoice #, payment…"></label>
+      <button id="gBtn"><span data-en="Create keys">கீ உருவாக்கு</span></button>
+    </form>
+    <div class="out hide" id="genOut"><b id="genMsg"></b><ol id="genList" class="k"></ol><div class="acts"><button type="button" id="genCopy"><span data-en="Copy all">எல்லாம் காப்பி</span></button><button type="button" class="ghost" id="genClose"><span data-en="Close">மூடு</span></button></div></div>
+    <div class="filt">
+      <input id="kQ" placeholder="கீ / ஹாஸ்பிட்டல் தேடு" data-enph="Search key / hospital" aria-label="Search">
+      <select id="kSt" aria-label="Status"></select><select id="kTy" aria-label="Type"></select><select id="kOw" class="su" aria-label="Owner"></select>
+    </div>
+    <div class="scroll"><table class="stack"><thead><tr><th data-en="Key">கீ</th><th data-en="Type">வகை</th><th class="su" data-en="Stock of">ஸ்டாக்</th><th data-en="Status">நிலை</th><th data-en="Hospital">ஹாஸ்பிட்டல்</th><th data-en="Valid till">செல்லுபடி</th><th data-en="Actions">செயல்</th></tr></thead><tbody id="kB"></tbody></table></div>
+    <p class="muted" id="kMore"></p>
+  </section>
+
+  <!-- RESELLERS -->
+  <section class="sec su" id="s-resellers">
+    <h2><span data-en="Resellers">ரீசெல்லர்கள்</span></h2>
+    <form class="card grid" id="resF">
+      <label><span data-en="Business / name">நிறுவனம் / பெயர்</span><input id="rName" required></label>
+      <label><span data-en="Phone">போன்</span><input id="rPhone" inputmode="tel"></label>
+      <label><span>Username</span><input id="rUser" required autocapitalize="none" autocomplete="off"></label>
+      <label><span>Password</span><input id="rPass" required autocomplete="new-password"></label>
+      <button><span data-en="Create reseller">ரீசெல்லர் உருவாக்கு</span></button>
+    </form>
+    <div class="scroll"><table class="stack"><thead><tr><th data-en="Reseller">ரீசெல்லர்</th><th>Username</th><th data-en="Unused stock">மீதி ஸ்டாக்</th><th class="n" data-en="Hospitals">ஹாஸ்பிட்டல்</th><th data-en="Status">நிலை</th><th data-en="Actions">செயல்</th></tr></thead><tbody id="rB"></tbody></table></div>
+  </section>
+
+  <!-- ADMINS -->
+  <section class="sec" id="s-admins">
+    <h2><span data-en="Hospital admins">ஹாஸ்பிட்டல் அட்மின்கள்</span></h2>
+    <form class="card grid" id="admF">
+      <label><span data-en="Hospital / clinic name">ஹாஸ்பிட்டல் / கிளினிக் பெயர்</span><input id="aOrg" required></label>
+      <label><span data-en="Admin name">அட்மின் பெயர்</span><input id="aName"></label>
+      <label><span data-en="Phone (WhatsApp)">போன் (WhatsApp)</span><input id="aPhone" inputmode="tel"></label>
+      <label><span>Username</span><input id="aUser" required autocapitalize="none" autocomplete="off"></label>
+      <label><span>Password</span><input id="aPass" required autocomplete="new-password"></label>
+      <label><span data-en="Serial key (from your stock)">சீரியல் கீ (உங்கள் ஸ்டாக்கிலிருந்து)</span><select id="aKey" required></select></label>
+      <label class="su" style="display:flex;gap:8px;align-items:center;min-height:44px;color:var(--ink)"><input id="aMain" type="checkbox" style="width:22px;height:22px;min-height:0"><span data-en="This is Vignesh Hospital (keep existing data)">இது விக்னேஷ் ஹாஸ்பிட்டல் (இப்போதுள்ள தரவு அப்படியே)</span></label>
+      <button><span data-en="Create admin">அட்மின் உருவாக்கு</span></button>
+    </form>
+    <div class="filt"><input id="tQ" placeholder="ஹாஸ்பிட்டல் / username தேடு" data-enph="Search hospital / username" aria-label="Search"><select id="tSt" aria-label="Licence"></select></div>
+    <div class="scroll"><table class="stack"><thead><tr><th data-en="Hospital">ஹாஸ்பிட்டல்</th><th>Username</th><th class="su" data-en="Seller">விற்பனை</th><th data-en="Licence">லைசென்ஸ்</th><th data-en="Status">நிலை</th><th data-en="Actions">செயல்</th></tr></thead><tbody id="tB"></tbody></table></div>
+  </section>
+
+  <!-- BRAND -->
+  <section class="sec su" id="s-brand">
+    <h2><span data-en="Master brand">மாஸ்டர் பிராண்ட்</span></h2>
+    <p class="muted" data-en="This name and colour show on every panel and login page. The key prefix starts every new serial key.">இந்தப் பெயரும் நிறமும் எல்லா பேனல்களிலும் லாகின் பக்கங்களிலும் தெரியும். புதிய சீரியல் கீ இந்த prefix-உடன் தொடங்கும்.</p>
+    <form class="card grid" id="brF">
+      <label><span data-en="Software brand name">சாஃப்ட்வேர் பிராண்ட் பெயர்</span><input id="bName" required maxlength="40"></label>
+      <label><span data-en="Tagline">டேக்லைன்</span><input id="bTag" maxlength="80"></label>
+      <label><span data-en="Brand colour">பிராண்ட் நிறம்</span><input id="bColor" type="color" style="padding:4px"></label>
+      <label><span data-en="Support phone">சப்போர்ட் போன்</span><input id="bSup" inputmode="tel"></label>
+      <label><span data-en="Key prefix (2–4 letters)">கீ prefix (2–4 எழுத்து)</span><input id="bPre" maxlength="4" style="text-transform:uppercase"></label>
+      <button><span data-en="Save brand">பிராண்டைச் சேமி</span></button>
+    </form>
+  </section>
+</main>
+</div>
+
+<style>
+#dlg{position:fixed;inset:0;background:rgba(6,20,34,.55);display:flex;align-items:center;justify-content:center;padding:16px;z-index:9}
+#dlg .box{background:var(--bg);border-radius:16px;padding:20px;width:min(460px,100%);max-height:100%;overflow:auto;display:grid;gap:12px}
+#dlg h3{margin:0;font-size:22px}#dlg pre{white-space:pre-wrap;background:var(--card);border-radius:10px;padding:12px;margin:0;font:15px/1.5 "Mukta Malar",system-ui,sans-serif}
+#dlg label{font-size:14px;color:var(--mute);display:grid;gap:4px}
+#dlg a.wa{display:inline-flex;align-items:center;min-height:44px;padding:0 16px;border-radius:10px;background:#1f8f55;color:#fff;font-weight:600;text-decoration:none}
+#msg{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:10px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:10;max-width:90vw}#msg.on{opacity:1}
+</style>
+<div id="dlg" class="hide" role="dialog" aria-modal="true" aria-labelledby="dT"><div class="box"><h3 id="dT"></h3><div id="dBody"></div><div class="acts" id="dActs"></div></div></div>
+<div id="msg" role="status"></div>
+
+<script src="core.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const PANEL=document.documentElement.dataset.panel;   // 'super' or 'reseller' — each page lets only its own role in
+let LANG='ta'; try{ if(localStorage.getItem('vh_lang')==='en') LANG='en'; }catch{}
+const T=(ta,en)=>LANG==='en'?en:ta;
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const toast=t=>{const m=$('msg');m.textContent=t;m.classList.add('on');clearTimeout(toast.h);toast.h=setTimeout(()=>m.classList.remove('on'),2800);};
+const fmtD=ms=>ms?new Date(ms).toLocaleDateString(LANG==='en'?'en-IN':'ta-IN',{day:'numeric',month:'short',year:'numeric'}):'—';
+const E=e=>Core.errText(e,LANG);
+const DEF_BRAND={name:'VH Attendance',tagline:'',color:'#0b4f8a',support:'',keyPrefix:'VH'};
+let me=null, brand={...DEF_BRAND}, keys=[], users=[], tenants=[];
+
+/* ---------- language ---------- */
+const STAT=[...document.querySelectorAll('[data-en]')].map(e=>[e,e.textContent]);
+const PH=[...document.querySelectorAll('[data-enph]')].map(e=>[e,e.placeholder]);
+function applyLang(){
+  STAT.forEach(([e,ta])=>e.textContent=LANG==='en'?e.dataset.en:ta);
+  PH.forEach(([e,ta])=>e.placeholder=LANG==='en'?e.dataset.enph:ta);
+  document.documentElement.lang=LANG;
+  document.querySelectorAll('.langT').forEach(b=>b.textContent=LANG==='en'?'தமிழ்':'English');
+}
+document.addEventListener('click',e=>{ if(!e.target.closest('.langT')) return; LANG=LANG==='en'?'ta':'en'; try{localStorage.setItem('vh_lang',LANG);}catch{} applyLang(); if(me) renderAll(); });
+
+/* ---------- helpers ---------- */
+const isSuper=()=>me?.role==='super';
+const uName=uid=>uid==='super'?T('சூப்பர் அட்மின்','Super admin'):(users.find(u=>u.uid===uid)?.name||'—');
+const tById=id=>tenants.find(t=>t.id===id);
+const adminOf=t=>users.find(u=>u.uid===t.adminUid);
+const myStockOwner=()=>isSuper()?'super':me.uid;
+const freeKeys=owner=>keys.filter(k=>k.owner===owner&&k.status==='unused'&&!k.blocked);
+const TYPES=['unlimited','year','month','trial'];
+const tLabel=k=>Core.typeLabel(k,LANG);
+function licChip(t){
+  const L=Core.licState(t);
+  if(L.state==='blocked') return `<span class="st s-bad">${T('நிறுத்தப்பட்டது','Blocked')}</span>`;
+  if(L.state==='pending') return `<span class="st s-n">${T('முதல் லாகினுக்கு காத்திருக்கிறது','Waiting for first login')}</span>`;
+  if(L.unlimited) return `<span class="st s-ok">${T('அன்லிமிட்டட்','Unlimited')}</span>`;
+  if(L.state==='expired') return `<span class="st s-bad">${T('முடிந்தது','Expired')} · ${fmtD(t.expiresAt)}</span>`;
+  return `<span class="st ${L.state==='expiring'?'s-w':'s-ok'}">${L.left} ${T('நாள் மீதம்','days left')}</span> <span class="muted">${fmtD(t.expiresAt)}</span>`;
+}
+function stockLine(owner){
+  const f=freeKeys(owner); if(!f.length) return `<span class="muted">${T('ஸ்டாக் இல்லை','No stock')}</span>`;
+  const by={}; f.forEach(k=>{const l=tLabel(k); by[l]=(by[l]||0)+1;});
+  return Object.entries(by).map(([l,n])=>`<span>${esc(l)} <b>${n}</b></span>`).join('');
+}
+const loginUrl=()=>new URL('index.html#admin',location.href).href;
+function waLink(phone,text){ let p=String(phone||'').replace(/\D/g,''); if(p.length===10) p='91'+p; return 'https://wa.me/'+(p||'')+'?text='+encodeURIComponent(text); }
+function credText({org,username,password,key,k}){
+  return `${brand.name} — ${T('அட்மின் லாகின்','Admin login')}\n${T('ஹாஸ்பிட்டல்','Hospital')}: ${org}\n${T('லிங்க்','Link')}: ${loginUrl()}\nUsername: ${username}\nPassword: ${password}${key?`\nSerial key: ${key}`:''}${k?`\n${T('லைசென்ஸ்','Licence')}: ${tLabel(k)} — ${T('முதல் லாகின் நாளிலிருந்து','from the day of first login')}`:''}${brand.support?`\n${T('சப்போர்ட்','Support')}: ${brand.support}`:''}`;
+}
+
+/* ---------- dialog ---------- */
+function dialog(title, bodyHtml, actions){
+  $('dT').textContent=title; $('dBody').innerHTML=bodyHtml; $('dActs').innerHTML='';
+  for(const a of actions){ const el=a.href?document.createElement('a'):document.createElement('button');
+    if(a.href){ el.href=a.href; el.target='_blank'; el.rel='noopener'; el.className='wa'; } else { el.type='button'; if(a.ghost) el.className='ghost'; el.onclick=a.on; }
+    el.textContent=a.label; $('dActs').appendChild(el); }
+  $('dlg').classList.remove('hide'); ($('dBody').querySelector('input,select')||$('dActs').firstChild)?.focus();
+}
+const closeDlg=()=>$('dlg').classList.add('hide');
+$('dlg').addEventListener('click',e=>{ if(e.target.id==='dlg') closeDlg(); });
+addEventListener('keydown',e=>{ if(e.key==='Escape') closeDlg(); });
+async function copy(t){ try{ await navigator.clipboard.writeText(t); toast(T('காப்பி ஆனது','Copied')); }catch{ toast(T('காப்பி ஆகவில்லை — கையால் தேர்ந்தெடுக்கவும்','Copy failed — select it by hand')); } }
+function showCreds(o){
+  const txt=credText(o);
+  dialog(T('லாகின் விவரங்கள்','Login details'), `<p class="muted" style="margin:0">${T('இந்த password இப்போது மட்டும் தெரியும். அனுப்பி வைக்கவும்.','This password is shown only now. Send it on.')}</p><pre>${esc(txt)}</pre>`,
+    [{label:T('காப்பி','Copy'),on:()=>copy(txt)}, ...(o.phone?[{label:'WhatsApp',href:waLink(o.phone,txt)}]:[]), {label:T('மூடு','Close'),ghost:true,on:closeDlg}]);
+}
+const confirm2=(btn,fn)=>{ if(btn.dataset.sure){ delete btn.dataset.sure; fn(); return; } const o=btn.textContent; btn.dataset.sure='1'; btn.textContent=T('உறுதியா? மீண்டும் அழுத்து','Sure? Tap again'); setTimeout(()=>{ if(btn.dataset.sure){ delete btn.dataset.sure; btn.textContent=o; } },3000); };
+
+/* ---------- tabs ---------- */
+function tabList(){ return isSuper()
+  ? [['keys',T('கீ','Keys'),keys.length],['resellers',T('ரீசெல்லர்கள்','Resellers'),users.filter(u=>u.role==='reseller').length],['admins',T('அட்மின்கள்','Admins'),tenants.length],['brand',T('மாஸ்டர் பிராண்ட்','Master brand'),null]]
+  : [['admins',T('அட்மின்கள்','Admins'),tenants.length],['keys',T('என் கீ ஸ்டாக்','My key stock'),freeKeys(me.uid).length]]; }
+function route(){
+  const list=tabList(), h=location.hash.slice(1), cur=list.some(x=>x[0]===h)?h:list[0][0];
+  $('tabs').innerHTML=list.map(([id,l,n])=>`<a href="#${id}" class="${id===cur?'on':''}" ${id===cur?'aria-current="page"':''}>${esc(l)}${n!=null?`<i>${n}</i>`:''}</a>`).join('');
+  ['keys','resellers','admins','brand'].forEach(id=>$('s-'+id).classList.toggle('hide',id!==cur || (!isSuper()&&(id==='resellers'||id==='brand'))));
+}
+addEventListener('hashchange',()=>{ if(me) route(); });
+
+/* ---------- render ---------- */
+function renderCounts(){
+  const L=tenants.map(t=>Core.licState(t));
+  const act=L.filter(x=>x.state==='active'||x.state==='expiring').length, soon=L.filter(x=>x.state==='expiring').length, exp=L.filter(x=>x.state==='expired').length;
+  const cells = isSuper()
+    ? [[freeKeys('super').length,T('என் ஸ்டாக் கீ','My unused keys'),''],[keys.filter(k=>k.owner!=='super'&&k.status==='unused'&&!k.blocked).length,T('ரீசெல்லர் ஸ்டாக்','Reseller stock'),''],[act,T('செயலில் லைசென்ஸ்','Active licences'),'g'],[soon,T('7 நாளில் முடிவு','Ending in 7 days'),'w'],[exp,T('முடிந்தவை','Expired'),'r']]
+    : [[freeKeys(me.uid).length,T('மீதி கீ ஸ்டாக்','Unused keys'),''],[tenants.length,T('ஹாஸ்பிட்டல்கள்','Hospitals'),''],[act,T('செயலில்','Active'),'g'],[soon,T('7 நாளில் முடிவு','Ending in 7 days'),'w'],[exp,T('முடிந்தவை','Expired'),'r']];
+  $('counts').innerHTML=cells.map(([n,l,c])=>`<div class="c ${c}"><b>${n}</b>${esc(l)}</div>`).join('');
+}
+function fillSelects(){
+  const typeOpts=TYPES.map(t=>`<option value="${t}">${esc(Core.typeLabel({type:t,days:7},LANG).replace(/ ?7.*$/,''))}</option>`).join('');
+  const keep=(id,html)=>{ const v=$(id).value; $(id).innerHTML=html; if([...$(id).options].some(o=>o.value===v)) $(id).value=v; };
+  keep('gType',typeOpts);
+  const res=users.filter(u=>u.role==='reseller');
+  keep('gOwner',`<option value="super">${T('என் ஸ்டாக் (சூப்பர் அட்மின்)','My stock (super admin)')}</option>`+res.map(r=>`<option value="${esc(r.uid)}">${esc(r.name)} (${esc(r.username)})</option>`).join(''));
+  const f=freeKeys(myStockOwner()).sort((a,b)=>TYPES.indexOf(a.type)-TYPES.indexOf(b.type));
+  keep('aKey', f.length ? f.map(k=>`<option value="${esc(k.id)}">${esc(tLabel(k))} · ${esc(k.id)}</option>`).join('') : `<option value="">${T('ஸ்டாக்கில் கீ இல்லை','No keys in stock')}</option>`);
+  keep('kSt',[['',T('எல்லா நிலையும்','All statuses')],['unused',T('பயன்படுத்தவில்லை','Unused')],['assigned',T('ஒதுக்கப்பட்டது','Assigned')],['active',T('பயன்பாட்டில்','In use')],['blocked',T('தடை','Blocked')]].map(([v,l])=>`<option value="${v}">${esc(l)}</option>`).join(''));
+  keep('kTy',`<option value="">${T('எல்லா வகையும்','All types')}</option>`+typeOpts);
+  keep('kOw',`<option value="">${T('எல்லா ஸ்டாக்கும்','All stock')}</option><option value="super">${T('சூப்பர் அட்மின்','Super admin')}</option>`+res.map(r=>`<option value="${esc(r.uid)}">${esc(r.name)}</option>`).join(''));
+  keep('tSt',[['',T('எல்லாம்','All')],['active',T('செயலில்','Active')],['expiring',T('7 நாளில் முடிவு','Ending in 7 days')],['expired',T('முடிந்தது','Expired')],['pending',T('காத்திருக்கிறது','Waiting')],['blocked',T('நிறுத்தப்பட்டது','Blocked')]].map(([v,l])=>`<option value="${v}">${esc(l)}</option>`).join(''));
+  $('gDaysL').classList.toggle('hide',$('gType').value!=='trial');
+}
+function keyState(k){
+  if(k.blocked) return `<span class="st s-bad">${T('தடை','Blocked')}</span>`;
+  if(k.status==='unused') return `<span class="st s-key">${T('பயன்படுத்தவில்லை','Unused')}</span>`;
+  const t=tById(k.tenantId);
+  if(k.status==='assigned') return `<span class="st s-n">${T('ஒதுக்கப்பட்டது','Assigned')}</span>`;
+  if(t && t.key!==k.id) return `<span class="st s-n">${T('பயன்படுத்தப்பட்டது (renew)','Used (renewed)')}</span>`;
+  return t?licChip(t):`<span class="st s-n">${T('பயன்பாட்டில்','In use')}</span>`;
+}
+function renderKeys(){
+  $('stock').innerHTML=stockLine(myStockOwner());
+  const q=$('kQ').value.trim().toLowerCase(), st=$('kSt').value, ty=$('kTy').value, ow=$('kOw').value;
+  const rows=keys.filter(k=>(!st||(st==='blocked'?k.blocked:(!k.blocked&&k.status===st)))&&(!ty||k.type===ty)&&(!ow||k.owner===ow)&&(!q||k.id.toLowerCase().includes(q)||(tById(k.tenantId)?.name||'').toLowerCase().includes(q)));
+  const shown=rows.slice(0,300);
+  $('kB').innerHTML=shown.map(k=>{ const t=tById(k.tenantId);
+    return `<tr><td><span class="k">${esc(k.id)}</span>${k.note?`<br><span class="muted">${esc(k.note)}</span>`:''}</td><td>${esc(tLabel(k))}</td>${isSuper()?`<td>${esc(uName(k.owner))}</td>`:''}
+      <td>${keyState(k)}</td><td>${t?esc(t.name):'—'}</td><td class="muted">${t&&t.key===k.id?(t.expiresAt?fmtD(t.expiresAt):(t.activatedAt?'∞':'—')):'—'}</td>
+      <td><div class="acts"><button class="ghost" data-copy="${esc(k.id)}">${T('காப்பி','Copy')}</button>${isSuper()?`<button class="ghost" data-block="${esc(k.id)}" data-on="${k.blocked?0:1}">${k.blocked?T('தடை நீக்கு','Unblock'):T('தடை','Block')}</button>`:''}</div></td></tr>`; }).join('')
+    || `<tr><td colspan="7" class="muted">${T('கீ எதுவும் இல்லை','No keys')}</td></tr>`;
+  $('kMore').textContent=rows.length>300?T(`${rows.length} கீகளில் முதல் 300 காட்டப்படுகின்றன. தேடல் / வடிகட்டி பயன்படுத்தவும்.`,`Showing the first 300 of ${rows.length} keys. Use search or filters.`):'';
+  document.querySelectorAll('#s-keys .su').forEach(e=>e.classList.toggle('hide',!isSuper()));
+}
+function renderResellers(){
+  const res=users.filter(u=>u.role==='reseller');
+  $('rB').innerHTML=res.map(r=>`<tr><td><b>${esc(r.name)}</b><br><span class="muted">${esc(r.phone||'')}</span></td><td>${esc(r.username)}</td>
+    <td><div class="stock">${stockLine(r.uid)}</div></td><td class="n">${tenants.filter(t=>t.reseller===r.uid).length}</td>
+    <td>${r.active?`<span class="st s-ok">${T('செயலில்','Active')}</span>`:`<span class="st s-bad">${T('நிறுத்தப்பட்டது','Blocked')}</span>`}</td>
+    <td><div class="acts"><button data-sell="${esc(r.uid)}">${T('கீ விற்க','Sell keys')}</button><button class="ghost" data-pass="${esc(r.uid)}">${T('Password மாற்று','Reset password')}</button><button class="ghost" data-act="${esc(r.uid)}" data-on="${r.active?0:1}">${r.active?T('நிறுத்து','Block'):T('மீண்டும் இயக்கு','Unblock')}</button></div></td></tr>`).join('')
+    || `<tr><td colspan="6" class="muted">${T('இன்னும் ரீசெல்லர் இல்லை','No resellers yet')}</td></tr>`;
+}
+function renderAdmins(){
+  const q=$('tQ').value.trim().toLowerCase(), st=$('tSt').value;
+  const order={expired:0,expiring:1,pending:2,active:3,blocked:4};
+  const rows=tenants.map(t=>({t,a:adminOf(t),L:Core.licState(t)}))
+    .filter(({t,a,L})=>(!st||L.state===st)&&(!q||t.name.toLowerCase().includes(q)||(a?.username||'').includes(q)))
+    .sort((x,y)=>(order[x.L.state]??5)-(order[y.L.state]??5)||(x.t.expiresAt||9e15)-(y.t.expiresAt||9e15));
+  $('tB').innerHTML=rows.map(({t,a})=>`<tr><td><b>${esc(t.name)}</b><br><span class="muted">${esc(a?.name||'')} ${esc(a?.phone||'')}</span></td><td>${esc(a?.username||'—')}</td>
+    ${isSuper()?`<td>${esc(uName(t.reseller))}</td>`:''}<td>${esc(Core.typeLabel({type:t.keyType,days:t.keyDays},LANG))}<br><span class="k">${esc(t.key)}</span></td><td>${licChip(t)}</td>
+    <td><div class="acts"><button data-renew="${esc(t.id)}">${T('Renew','Renew')}</button>${a?`<button class="ghost" data-pass="${esc(a.uid)}">${T('Password மாற்று','Reset password')}</button><button class="ghost" data-act="${esc(a.uid)}" data-on="${a.active?0:1}">${a.active?T('நிறுத்து','Block'):T('மீண்டும் இயக்கு','Unblock')}</button>`:''}<button class="ghost" data-link="${esc(t.id)}">${T('லாகின் லிங்க்','Login link')}</button></div></td></tr>`).join('')
+    || `<tr><td colspan="6" class="muted">${T('இன்னும் அட்மின் இல்லை. மேலே உருவாக்கவும்.','No admins yet. Create one above.')}</td></tr>`;
+}
+function renderBrand(){
+  const b=brand; $('hBrand').textContent=b.name; $('lBrand').textContent=b.name; $('hTag').textContent=b.tagline||'';
+  document.documentElement.style.setProperty('--brand',/^#[0-9a-f]{6}$/i.test(b.color)?b.color:'#0b4f8a'); document.title=b.name+' — '+(PANEL==='super'?'Super Admin':'Reseller');
+  if(document.activeElement?.closest('#brF')) return;
+  $('bName').value=b.name||''; $('bTag').value=b.tagline||''; $('bColor').value=/^#[0-9a-f]{6}$/i.test(b.color)?b.color:'#0b4f8a'; $('bSup').value=b.support||''; $('bPre').value=b.keyPrefix||'VH';
+}
+function renderAll(){
+  if(!me) return;
+  $('hRole').textContent=isSuper()?T('சூப்பர் அட்மின்','Super admin'):T('ரீசெல்லர்','Reseller')+' · '+me.name;
+  document.querySelectorAll('.su').forEach(e=>e.classList.toggle('hide',!isSuper()));
+  fillSelects(); renderCounts(); renderKeys(); if(isSuper()) renderResellers(); renderAdmins(); route();
+}
+
+/* ---------- actions ---------- */
+$('gType').onchange=()=>$('gDaysL').classList.toggle('hide',$('gType').value!=='trial');
+$('genF').onsubmit=async e=>{ e.preventDefault(); const btn=$('gBtn'); btn.disabled=true;
+  try{ const owner=$('gOwner').value, type=$('gType').value;
+    const out=await Core.keys.generate({type,days:+$('gDays').value,count:+$('gCount').value,owner,note:$('gNote').value.trim()});
+    $('genMsg').textContent=T(`${out.length} கீ உருவாக்கப்பட்டது → ${uName(owner)} ஸ்டாக்`,`${out.length} keys created → ${uName(owner)} stock`);
+    $('genList').innerHTML=out.map(k=>`<li>${esc(k)}</li>`).join(''); $('genOut').classList.remove('hide'); $('genOut').dataset.keys=out.join('\n'); $('gNote').value='';
+  }catch(er){ toast(E(er)); } btn.disabled=false; };
+$('genCopy').onclick=()=>copy($('genOut').dataset.keys||'');
+$('genClose').onclick=()=>$('genOut').classList.add('hide');
+['kQ','kSt','kTy','kOw'].forEach(id=>$(id).addEventListener('input',renderKeys));
+['tQ','tSt'].forEach(id=>$(id).addEventListener('input',renderAdmins));
+
+$('resF').onsubmit=async e=>{ e.preventDefault();
+  const d={name:$('rName').value.trim(),phone:$('rPhone').value.trim(),username:$('rUser').value,password:$('rPass').value};
+  try{ await Core.users.createReseller(d); e.target.reset(); toast(T('ரீசெல்லர் உருவாக்கப்பட்டார்','Reseller created'));
+    const txt=`${brand.name} — ${T('ரீசெல்லர் பேனல்','Reseller panel')}\n${T('லிங்க்','Link')}: ${new URL('reseller.html',location.href).href}\nUsername: ${Core.normUser(d.username)}\nPassword: ${d.password}`;
+    dialog(T('ரீசெல்லர் லாகின்','Reseller login'),`<pre>${esc(txt)}</pre>`,[{label:T('காப்பி','Copy'),on:()=>copy(txt)},...(d.phone?[{label:'WhatsApp',href:waLink(d.phone,txt)}]:[]),{label:T('மூடு','Close'),ghost:true,on:closeDlg}]);
+  }catch(er){ toast(E(er)); } };
+
+$('admF').onsubmit=async e=>{ e.preventDefault();
+  const key=$('aKey').value; if(!key) return toast(T('ஸ்டாக்கில் கீ இல்லை','No keys in stock'));
+  const d={org:$('aOrg').value.trim(),name:$('aName').value.trim(),phone:$('aPhone').value.trim(),username:$('aUser').value,password:$('aPass').value,key,useMain:isSuper()&&$('aMain').checked};
+  const k=keys.find(x=>x.id===key);
+  try{ await Core.users.createAdmin(d); e.target.reset(); toast(T('அட்மின் உருவாக்கப்பட்டார்','Admin created'));
+    showCreds({org:d.org,username:Core.normUser(d.username),password:d.password,key,k,phone:d.phone});
+  }catch(er){ toast(E(er)); } };
+
+$('brF').onsubmit=async e=>{ e.preventDefault();
+  const pre=$('bPre').value.toUpperCase().replace(/[^A-Z0-9]/g,'');
+  if(pre.length<2) return toast(T('Prefix குறைந்தது 2 எழுத்து','Prefix needs at least 2 letters'));
+  try{ await Core.brand.set({name:$('bName').value.trim(),tagline:$('bTag').value.trim(),color:$('bColor').value,support:$('bSup').value.trim(),keyPrefix:pre}); document.activeElement?.blur(); toast(T('பிராண்ட் சேமிக்கப்பட்டது','Brand saved')); }
+  catch(er){ toast(E(er)); } };
+
+document.querySelector('main').addEventListener('click',async e=>{
+  const b=e.target.closest('button'); if(!b||b.closest('form')) return; const k=b.dataset;
+  if(k.copy) copy(k.copy);
+  if(k.block) confirm2(b,()=>Core.keys.block(k.block,k.on==='1').catch(er=>toast(E(er))));
+  if(k.act) confirm2(b,()=>Core.users.setActive(k.act,k.on==='1').then(()=>toast(T('மாற்றப்பட்டது','Updated'))).catch(er=>toast(E(er))));
+  if(k.sell){ location.hash='#keys'; $('gOwner').value=k.sell; $('gCount').focus(); $('genF').scrollIntoView({behavior:'smooth',block:'center'}); }
+  if(k.link){ const t=tById(k.link), a=t&&adminOf(t); const txt=`${brand.name} — ${T('அட்மின் லாகின்','Admin login')}\n${T('ஹாஸ்பிட்டல்','Hospital')}: ${t?.name}\n${T('லிங்க்','Link')}: ${loginUrl()}\nUsername: ${a?.username||''}\nSerial key: ${t?.key}`;
+    dialog(T('லாகின் லிங்க்','Login link'),`<pre>${esc(txt)}</pre><p class="muted" style="margin:0">${T('Password இதில் இல்லை. மறந்துவிட்டால் “Password மாற்று” பயன்படுத்தவும்.','The password is not included. If forgotten, use “Reset password”.')}</p>`,
+      [{label:T('காப்பி','Copy'),on:()=>copy(txt)},...(a?.phone?[{label:'WhatsApp',href:waLink(a.phone,txt)}]:[]),{label:T('மூடு','Close'),ghost:true,on:closeDlg}]); }
+  if(k.pass){ const u=users.find(x=>x.uid===k.pass); const sug=Math.random().toString(36).slice(2,8)+Math.floor(Math.random()*90+10);
+    dialog(T('புதிய Password','New password')+' — '+(u?.name||u?.username||''),`<label>${T('புதிய password (குறைந்தது 6)','New password (min 6)')}<input id="npw" value="${sug}" autocomplete="new-password"></label>`,
+      [{label:T('சேமி','Save'),on:async()=>{ const p=$('npw').value; try{ await Core.users.resetPassword(k.pass,p);
+          const t=u?.tenantId&&tById(u.tenantId);
+          const txt=t?credText({org:t.name,username:u.username,password:p,key:t.key}):`${brand.name}\n${T('லிங்க்','Link')}: ${new URL(u?.role==='reseller'?'reseller.html':'index.html#admin',location.href).href}\nUsername: ${u?.username}\nPassword: ${p}`;
+          dialog(T('Password மாற்றப்பட்டது','Password changed'),`<pre>${esc(txt)}</pre>`,[{label:T('காப்பி','Copy'),on:()=>copy(txt)},...(u?.phone?[{label:'WhatsApp',href:waLink(u.phone,txt)}]:[]),{label:T('மூடு','Close'),ghost:true,on:closeDlg}]);
+        }catch(er){ toast(E(er)); } }},{label:T('ரத்து','Cancel'),ghost:true,on:closeDlg}]); }
+  if(k.renew){ const t=tById(k.renew); const f=freeKeys(myStockOwner()).sort((a,b)=>TYPES.indexOf(a.type)-TYPES.indexOf(b.type));
+    if(!f.length) return toast(T('Renew செய்ய ஸ்டாக்கில் கீ இல்லை','No keys in stock to renew'));
+    dialog('Renew — '+t.name,`<p class="muted" style="margin:0">${T('இப்போதைய லைசென்ஸ்','Current licence')}: ${licChip(t)}</p><label>${T('புதிய கீ','New key')}<select id="rnk">${f.map(x=>`<option value="${esc(x.id)}">${esc(tLabel(x))} · ${esc(x.id)}</option>`).join('')}</select></label><p class="muted" style="margin:0">${T('இன்று அல்லது இப்போதைய முடிவு நாள் — எது பிந்தையதோ அதிலிருந்து நீட்டிக்கப்படும். அட்மின் அடுத்த லாகினில் இந்தப் புதிய கீயைப் பயன்படுத்த வேண்டும்.','Extends from today or the current end date, whichever is later. The admin uses this new key at the next login.')}</p>`,
+      [{label:'Renew',on:async()=>{ const key=$('rnk').value; try{ const nt=await Core.licence.renew(key,t.id); const a=adminOf(t);
+          const txt=`${brand.name} — ${T('லைசென்ஸ் renew ஆனது','Licence renewed')}\n${T('ஹாஸ்பிட்டல்','Hospital')}: ${t.name}\n${T('புதிய சீரியல் கீ','New serial key')}: ${key}\n${T('செல்லுபடி','Valid till')}: ${nt.expiresAt?fmtD(nt.expiresAt):T('அன்லிமிட்டட்','Unlimited')}\n${T('லிங்க்','Link')}: ${loginUrl()}`;
+          dialog(T('Renew ஆனது','Renewed'),`<pre>${esc(txt)}</pre>`,[{label:T('காப்பி','Copy'),on:()=>copy(txt)},...(a?.phone?[{label:'WhatsApp',href:waLink(a.phone,txt)}]:[]),{label:T('மூடு','Close'),ghost:true,on:closeDlg}]);
+        }catch(er){ toast(E(er)); } }},{label:T('ரத்து','Cancel'),ghost:true,on:closeDlg}]); }
+});
+
+/* ---------- login / start ---------- */
+let unsubs=[];
+function enter(m){
+  me=m; $('login').classList.add('hide'); $('app').classList.remove('hide');
+  unsubs.forEach(f=>f&&f());
+  unsubs=[Core.keys.watch(r=>{keys=r;renderAll();}), Core.users.watch(r=>{users=r;renderAll();}), Core.tenants.watch(r=>{tenants=r;renderAll();})];
+  renderAll();
+}
+$('loginF').onsubmit=async e=>{ e.preventDefault(); $('lErr').textContent=''; $('lBtn').disabled=true;
+  try{ const m=await Core.login($('lUser').value,$('lPass').value);
+    if(m.role!==PANEL){ await Core.logout(); const er=new Error('wrong-panel'); er.code='wrong-panel'; throw er; }
+    enter(m);
+  }catch(er){ $('lErr').textContent=E(er); } $('lBtn').disabled=false; };
+$('outBtn').onclick=async()=>{ await Core.logout(); location.hash=''; location.reload(); };
+(async()=>{
+  applyLang();
+  if(Core.DEMO){ $('demoBar').classList.remove('hide'); $('lDemo').classList.remove('hide'); }
+  else if(PANEL==='super'){ $('toSetup').classList.remove('hide'); $('toSetup').onclick=e=>{ e.preventDefault(); $('setupF').classList.toggle('hide'); };
+    $('setupF').onsubmit=async e=>{ e.preventDefault(); $('suErr').textContent='';
+      try{ await Core.bootstrap({setupCode:$('suCode').value.trim(),name:$('suName').value.trim(),username:$('suUser').value,password:$('suPass').value});
+        $('setupF').classList.add('hide'); $('lUser').value=Core.normUser($('suUser').value); toast(T('சூப்பர் அட்மின் உருவாக்கப்பட்டார். இப்போது லாகின் செய்யவும்.','Super admin created. Log in now.'));
+      }catch(er){ $('suErr').textContent=E(er); } }; }
+  let m=null; try{ m=await Core.ready(); }catch(er){ toast(E(er)); }
+  Core.brand.watch(b=>{ brand={...DEF_BRAND,...b}; renderBrand(); });
+  if(m && m.role===PANEL && m.active) enter(m);
+  else { if(m) await Core.logout(); $('login').classList.remove('hide'); $('lUser').focus(); }
+})();
+}
+</script>
+</body>
+</html>

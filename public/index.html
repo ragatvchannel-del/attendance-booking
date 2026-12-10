@@ -76,9 +76,10 @@ table{width:100%;border-collapse:collapse}th,td{padding:10px 8px;border-bottom:1
 <header class="top band" id="adminTop">
   <div class="wrap">
     <div class="row">
-      <div><h1>சேலம் விக்னேஷ் ஹாஸ்பிட்டல்</h1><div class="sub">ஊழியர் வருகைப் பதிவேடு · ஜியோ டேக்</div></div>
+      <div><h1 data-org>சேலம் விக்னேஷ் ஹாஸ்பிட்டல்</h1><div class="sub">ஊழியர் வருகைப் பதிவேடு · ஜியோ டேக்</div></div>
       <div class="filt"><button type="button" class="langT">English</button><button type="button" class="outBtn hide" id="logoutBtn">வெளியேறு</button><label>பிரான்ச்<br><select id="bf"><option value="">எல்லா பிரான்ச்களும்</option></select></label><label>தேதி<br><input type="date" id="day"></label></div>
     </div>
+    <div class="lic hide" id="licBar"><span id="licTxt"></span><button type="button" id="licRenew">Renew</button></div>
     <div class="counts">
       <div class="c"><b id="nTot">0</b>மொத்த ஊழியர்கள்</div>
       <div class="c p"><b id="nPre">0</b>வருகை</div>
@@ -232,7 +233,7 @@ select{border:1px solid var(--line);background:var(--bg);color:var(--ink);paddin
 .dbar i{display:block;height:100%;background:#0b4f8a;transition:width .9s linear}
 </style>
 <div id="qrDisplay" class="hide"><div class="dcard">
-  <div class="hosp" style="color:#0b4f8a">சேலம் விக்னேஷ் ஹாஸ்பிட்டல்</div>
+  <div class="hosp" style="color:#0b4f8a" data-org>சேலம் விக்னேஷ் ஹாஸ்பிட்டல்</div>
   <h1 id="dName" style="font-size:28px;margin:6px 0 2px">…</h1>
   <div id="dClock" style="font-size:28px;font-weight:800;font-variant-numeric:tabular-nums;color:#0b4f8a">--:--</div>
   <div id="dQr"></div>
@@ -250,7 +251,7 @@ select{border:1px solid var(--line);background:var(--bg);color:var(--ink);paddin
 <div id="staffView" class="hide">
   <div class="card">
     <div class="ctop"><button type="button" class="langT ghost">English</button></div>
-    <div class="hosp">சேலம் விக்னேஷ் ஹாஸ்பிட்டல்</div>
+    <div class="hosp" data-org>சேலம் விக்னேஷ் ஹாஸ்பிட்டல்</div>
     <h1 id="sName">…</h1><div class="muted" id="sDate"></div>
     <div class="clock" id="sClock">--:--</div>
     <div class="times"><div><span class="muted">IN (காலை)</span><b id="sIn">—</b></div><div><span class="muted">OUT (மாலை)</span><b id="sOut">—</b></div></div>
@@ -286,7 +287,11 @@ select{border:1px solid var(--line);background:var(--bg);color:var(--ink);paddin
   </div>
 </div>
 
-<style>#pinGate{position:fixed;inset:0;background:var(--blue2);display:flex;align-items:center;justify-content:center;z-index:8;padding:16px}#pinGate form{background:var(--bg);padding:24px;border-radius:16px;display:grid;gap:12px;width:min(340px,100%)}</style>
+<style>#pinGate{position:fixed;inset:0;background:var(--blue2);display:flex;align-items:center;justify-content:center;z-index:8;padding:16px}#pinGate form{background:var(--bg);padding:24px;border-radius:16px;display:grid;gap:12px;width:min(340px,100%)}
+#lockGate{position:fixed;inset:0;background:var(--blue2);display:flex;align-items:center;justify-content:center;z-index:9;padding:16px}#lockGate form{background:var(--bg);padding:24px;border-radius:16px;display:grid;gap:12px;width:min(380px,100%)}
+.keyIn{font-family:ui-monospace,Menlo,Consolas,monospace;text-transform:uppercase;letter-spacing:.04em}
+.lic{margin-top:14px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:rgba(255,255,255,.1);border-radius:12px;padding:8px 12px;font-size:15px}
+.lic.w{background:#ffe08a;color:#3a2a00}.lic span{flex:1 1 240px}.lic button{min-height:36px;padding:0 12px;background:rgba(255,255,255,.18);color:inherit;border:1px solid currentColor;font-size:14px}</style>
 <style>#landing{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px 16px;background:var(--blue);color:#fff;text-align:center}
 #landing .in{max-width:440px}#landing h1{font-size:clamp(30px,6vw,42px);font-weight:800}#landing p{opacity:.9;margin:14px 0 26px}
 #landing button{background:#fff;color:#0b4f8a;width:100%;min-height:56px;font-size:18px;border-radius:14px}</style>
@@ -296,7 +301,19 @@ select{border:1px solid var(--line);background:var(--bg);color:var(--ink);paddin
   <p>ஊழியர் வருகைப் பதிவு. ஊழியர்கள் WhatsApp-இல் வந்த தங்கள் சொந்த லிங்க்கைத் திறக்கவும்.</p>
   <button type="button" id="toAdmin">அட்மின் பேனல் →</button>
 </div></div>
-<div id="pinGate" class="hide"><form id="pinF"><button type="button" class="langT ghost">English</button><b>அட்மின் உள்நுழைவு</b><input id="logEmail" type="email" autocomplete="username" required placeholder="மின்னஞ்சல்"><input id="logPass" type="password" autocomplete="current-password" required placeholder="கடவுச்சொல்"><button id="logBtn">உள்நுழை</button></form></div>
+<div id="pinGate" class="hide"><form id="pinF"><button type="button" class="langT ghost">English</button><b>அட்மின் உள்நுழைவு</b>
+  <input id="logEmail" autocomplete="username" autocapitalize="none" required placeholder="Username">
+  <input id="logPass" type="password" autocomplete="current-password" required placeholder="Password">
+  <input id="logKey" class="keyIn" autocomplete="off" autocapitalize="characters" placeholder="சீரியல் கீ (VH-XXXX-XXXX-XXXX)">
+  <button id="logBtn">உள்நுழை</button></form></div>
+<div id="lockGate" class="hide"><form id="lkF">
+  <b id="lkH" style="font-size:22px;color:#d4483b">லைசென்ஸ் முடிந்தது</b>
+  <p class="muted" id="lkTxt" style="margin:0"></p>
+  <input id="lkKey" class="keyIn" autocomplete="off" autocapitalize="characters" required placeholder="புதிய சீரியல் கீ">
+  <button id="lkBtn">Renew</button>
+  <button type="button" class="ghost" id="lkClose">மூடு</button>
+  <button type="button" class="ghost" id="lkOut">வெளியேறு</button>
+</form></div>
 <div id="msg"></div>
 
 <script>
@@ -321,6 +338,12 @@ let LANG='ta'; try{ if(localStorage.getItem('vh_lang')==='en') LANG='en'; }catch
 const EN = {
  // page
  "சேலம் விக்னேஷ் ஹாஸ்பிட்டல்":"Vignesh Hospital, Salem",
+ "சீரியல் கீ (VH-XXXX-XXXX-XXXX)":"Serial key (VH-XXXX-XXXX-XXXX)","சூப்பர் அட்மின் / ரீசெல்லர் பேனல் →":"Super admin / reseller panel →","லைசென்ஸ் முடிந்தது":"Licence expired","புதிய சீரியல் கீ":"New serial key",
+ "சீரியல் கீ தவறு":"Wrong serial key","இந்த கீ தடை செய்யப்பட்டுள்ளது":"This key is blocked","இந்த சீரியல் கீ இல்லை":"This serial key does not exist","இந்த கீ ஏற்கனவே பயன்படுத்தப்பட்டது":"This key is already used",
+ "இந்த கீ உங்கள் விற்பனையாளருடையது அல்ல":"This key is not from your seller","இந்தக் கணக்கு நிறுத்தப்பட்டுள்ளது":"This account is blocked","Username அல்லது Password தவறு":"Wrong username or password",
+ "லைசென்ஸ்":"Licence","அன்லிமிட்டட்":"Unlimited","1 வருடம்":"1 Year","1 மாதம்":"1 Month","ட்ரையல்":"Trial"," நாள்":" days","முடிந்தது":"Expired"," நாள் மீதம்":" days left","லைசென்ஸ் renew":"Renew licence",
+ "கணக்கு நிறுத்தப்பட்டுள்ளது":"Account blocked","உங்கள் விற்பனையாளரிடமிருந்து பெற்ற புதிய சீரியல் கீயைப் போடவும்.":"Enter the new serial key from your seller.","சப்போர்ட்":"Support","லைசென்ஸ் renew ஆனது":"Licence renewed",
+ "இந்த ஹாஸ்பிட்டலின் லைசென்ஸ் முடிந்துவிட்டது. அட்மினைத் தொடர்பு கொள்ளவும்.":"This hospital's licence has ended. Contact the admin.",
  "ஊழியர் வருகைப் பதிவேடு · ஜியோ டேக்":"Staff attendance register · Geo-tagged",
  "டெமோ — மாதிரித் தரவு, இந்த browser-இல் மட்டும் சேமிக்கப்படும். உண்மையான GPS host செய்த பதிப்பில் மட்டும் வேலை செய்யும்.":"Demo — sample data, saved in this browser only. Real GPS works only in the hosted version.",
  "பிரான்ச்":"Branch","தேதி":"Date","எல்லா பிரான்ச்களும்":"All branches",
@@ -493,6 +516,7 @@ const DEF_CFG = {start:'10:00', end:'20:30', before:15, tpl:'attendance_reminder
 function reasonMsg(r,x={}){
   switch(r){
     case 'nostaff': return L('லிங்க் தவறானது');
+    case 'licence': return L('இந்த ஹாஸ்பிட்டலின் லைசென்ஸ் முடிந்துவிட்டது. அட்மினைத் தொடர்பு கொள்ளவும்.');
     case 'device': return L('இந்த லிங்க் வேறு போனில் பூட்டப்பட்டுள்ளது. அட்மினிடம் “போன் ரீசெட்” கேட்கவும்.');
     case 'admin': return L('இது அட்மின் முன்னோட்டம் — இங்கு பதிவு செய்ய முடியாது. ஊழியர் சார்பாக பதிவு செய்ய அட்மின் பேனலில் “IN பதிவு” பயன்படுத்தவும்.');
     case 'wifi': return L('பிரான்ச் Wi-Fi-இல் இணைத்த பின் மீண்டும் முயலவும். மொபைல் டேட்டா / வேறு Wi-Fi ஏற்கப்படாது.')+(x.ip?' ('+L('உங்கள் நெட்வொர்க்: ')+x.ip+')':'');
@@ -631,6 +655,7 @@ function seed(S){
 async function fireStore(){
   for(const f of ['app','auth','firestore','functions']) await new Promise((ok,no)=>{const s=document.createElement('script');s.src=`https://www.gstatic.com/firebasejs/10.12.2/firebase-${f}-compat.js`;s.onload=ok;s.onerror=no;document.head.appendChild(s);});
   firebase.initializeApp(FIREBASE_CONFIG); const fs=firebase.firestore();
+  const T=()=>TID==='main'?fs:fs.collection('tenants').doc(TID);   // main = Vignesh data at the root; others = tenants/<id>/...
   const list=s=>s.docs.map(d=>({id:d.id,...d.data()})), err=e=>toast(L('பிழை: ')+e.message);
   const fns=firebase.app().functions('asia-south1');
   /* wait until a saved admin login is restored, so an admin opening a staff link is seen as a preview
@@ -641,9 +666,13 @@ async function fireStore(){
   return {
     auth:firebase.auth(),
     isAdminUser:async uid=>(await fs.collection('admins').doc(uid).get()).exists,
-    staffList:qr=>call('attendance',{action:'staffList',qr}),
-    hello:(sid,qr)=>call('attendance',{action:'hello',sid,device:deviceKey(),qr}),
-    mark:(sid,kind,pos,qr,reason,extra)=>call('attendance',{action:kind,sid,device:deviceKey(),qr,reason,...(extra||{}),...(pos||{})}),
+    activate:async key=>{ try{ return (await fns.httpsCallable('activateLicence')({key})).data; }catch(e){ throw Object.assign(new Error((e.details&&e.details.code)||e.message),{code:(e.details&&e.details.code)||e.code}); } },
+    renew:async key=>{ try{ return (await fns.httpsCallable('renewLicence')({key})).data; }catch(e){ throw Object.assign(new Error((e.details&&e.details.code)||e.message),{code:(e.details&&e.details.code)||e.code}); } },
+    tenantWatch:cb=>fs.collection('tenants').doc(TID).onSnapshot(s=>cb(s.exists?{id:s.id,...s.data()}:null),()=>{}),
+    brandWatch:cb=>fs.collection('brand').doc('main').onSnapshot(s=>cb(s.exists?s.data():{}),()=>{}),
+    staffList:qr=>call('attendance',{action:'staffList',qr,tenantId:TID}),
+    hello:(sid,qr)=>call('attendance',{action:'hello',sid,device:deviceKey(),qr,tenantId:TID}),
+    mark:(sid,kind,pos,qr,reason,extra)=>call('attendance',{action:kind,sid,device:deviceKey(),qr,reason,tenantId:TID,...(extra||{}),...(pos||{})}),
     registerWifi:async branch=>{
       /* look up this Wi-Fi's IPv4 and IPv6 address too: phones often use the other one */
       const look=u=>Promise.race([fetch(u).then(r=>r.json()).then(j=>j.ip),new Promise(r=>setTimeout(()=>r(''),4000))]).catch(()=>'');
@@ -651,21 +680,21 @@ async function fireStore(){
       return call('registerWifi',{branch,extra});
     },
     resetDevice:async sid=>{
-      const ref=fs.collection('devices').doc(sid), snap=await ref.get();
-      if(snap.exists&&snap.data().key) await fs.collection('deviceOwners').doc(snap.data().key).delete().catch(()=>{});
+      const ref=T().collection('devices').doc(sid), snap=await ref.get();
+      if(snap.exists&&snap.data().key) await T().collection('deviceOwners').doc(snap.data().key).delete().catch(()=>{});
       await ref.delete();
     },
-    staff:cb=>fs.collection('staff').orderBy('name').onSnapshot(s=>cb(list(s)),err),
-    day:(d,cb)=>fs.collection('att').where('date','==',d).onSnapshot(s=>cb(list(s)),err),
-    month:(m,cb)=>fs.collection('att').where('month','==',m).onSnapshot(s=>cb(list(s)),err),
-    cfg:cb=>fs.collection('config').doc('main').onSnapshot(s=>cb(s.exists?s.data():{}),err),
-    one:(id,cb)=>fs.collection('att').doc(id).onSnapshot(s=>cb(s.exists?s.data():null),err),
-    addStaff:(id,s)=>fs.collection('staff').doc(id).set(s),
-    delStaff:id=>fs.collection('staff').doc(id).delete(),
-    setAtt:(id,p)=>fs.collection('att').doc(id).set(p,{merge:true}),
-    setCfg:c=>fs.collection('config').doc('main').set(c,{merge:true}),
-    rem:(d,cb)=>fs.collection('remind').where('date','==',d).onSnapshot(s=>cb(list(s)),err),
-    setRem:(id,x)=>fs.collection('remind').doc(id).set(x,{merge:true})
+    staff:cb=>T().collection('staff').orderBy('name').onSnapshot(s=>cb(list(s)),err),
+    day:(d,cb)=>T().collection('att').where('date','==',d).onSnapshot(s=>cb(list(s)),err),
+    month:(m,cb)=>T().collection('att').where('month','==',m).onSnapshot(s=>cb(list(s)),err),
+    cfg:cb=>T().collection('config').doc('main').onSnapshot(s=>cb(s.exists?s.data():{}),err),
+    one:(id,cb)=>T().collection('att').doc(id).onSnapshot(s=>cb(s.exists?s.data():null),err),
+    addStaff:(id,s)=>T().collection('staff').doc(id).set(s),
+    delStaff:id=>T().collection('staff').doc(id).delete(),
+    setAtt:(id,p)=>T().collection('att').doc(id).set(p,{merge:true}),
+    setCfg:c=>T().collection('config').doc('main').set(c,{merge:true}),
+    rem:(d,cb)=>T().collection('remind').where('date','==',d).onSnapshot(s=>cb(list(s)),err),
+    setRem:(id,x)=>T().collection('remind').doc(id).set(x,{merge:true})
   };
 }
 
@@ -701,11 +730,18 @@ const geoChip = g => !g ? '' : `<a class="geo${g.inside?'':' out'}" href="${esc(
 
 /* ---------- state ---------- */
 let store, staff=[], att=[], monthAtt=[], cfg={...DEF_CFG}, unDay, unMon;
+const QS=new URLSearchParams(location.search);
+let TID=(QS.get('t')||'main').replace(/[^A-Za-z0-9_-]/g,'').slice(0,40)||'main', TEN=null, BRAND={};
+const tq=()=>TID==='main'?'':'t='+encodeURIComponent(TID);           // added to every staff / QR / display link of other hospitals
+const SIDKEY='vh_sid'+(TID==='main'?'':'_'+TID);
+const LOGIN_DOMAIN='users.vhattendance.app';                         // must match core.js and functions/index.js
+const orgName=()=>cfg.orgName||(TID==='main'?L('சேலம் விக்னேஷ் ஹாஸ்பிட்டல்'):(TEN?.name||BRAND.name||''));
+function paintOrg(n){ n=n||((TID!=='main'||cfg.orgName)?orgName():''); if(n) document.querySelectorAll('[data-org]').forEach(e=>e.textContent=n); }
 const hash=location.hash.slice(1), isAdmin=hash==='admin', dispId=hash.startsWith('display-')?hash.slice(8):null;
 /* #q-<branch>-<code> or ?q=<branch>-<slot>-<token> = branch QR code */
 const qStr=new URLSearchParams(location.search).get('q')||(hash.startsWith('q-')?hash.slice(2):'');
 const qrM=qStr.match(/^([A-Za-z0-9_]{1,40})-(?:(\d+)-)?([a-f0-9]{16,64})$/), qrScan=qrM?{b:qrM[1],...(qrM[2]?{slot:Number(qrM[2])}:{}),t:qrM[3]}:null;
-const savedSid=()=>{ try{ return localStorage.getItem('vh_sid')||''; }catch{ return ''; } };
+const savedSid=()=>{ try{ return localStorage.getItem(SIDKEY)||''; }catch{ return ''; } };
 const staffId=(isAdmin||dispId)?null:(hash.startsWith('s-')?hash.slice(2):qrScan?savedSid():null);   // '' = QR scanned on a phone not registered yet
 const isStaff=staffId!==null;
 $('day').value=today(); $('mon').value=today().slice(0,7);
@@ -735,7 +771,7 @@ const appBase = () => {
     return url.origin+url.pathname;
   }catch{return '';}
 };
-const linkFor = s => appBase() ? appBase()+'#s-'+s.id : '';
+const linkFor = s => appBase() ? appBase()+(tq()?'?'+tq():'')+'#s-'+s.id : '';
 const shareLinkNote = () => L('பகிரக்கூடிய இணைப்புக்கு அமைப்புகளில் பொது HTTPS ஆப் லிங்கைச் சேமிக்கவும்.');
 const brName = id => (cfg.branches||[]).find(b=>b.id===id)?.name || '—';
 const atBranch = a => a?.inBranch || a?.inNet?.branch || a?.inGeo?.branch || '';           // branch where IN was marked
@@ -748,10 +784,10 @@ function waFor(s,kind){
   const p=waNum(s.phone);
   const link=linkFor(s);
   if(kind){ const t=kind==='in'?t12(shiftIn(s)):t12(shiftOut(s));
-    const m = kind==='in' ? `*சேலம் விக்னேஷ் ஹாஸ்பிட்டல்*\n*வருகைப் பதிவு · Attendance*\n\nவணக்கம் ${s.name}! உங்கள் IN நேரம்: *${t}*\nபிரான்ச் வந்ததும் கீழே உள்ள லிங்கைத் திறந்து IN பதிவு செய்யவும்.\n\n*உங்கள் பதிவு லிங்க்:*\n${link}\n\nHello ${s.name}, your IN time is *${t}*. Open the link above when you reach the branch to mark IN.`
-      : `*சேலம் விக்னேஷ் ஹாஸ்பிட்டல்*\n*வருகைப் பதிவு · Attendance*\n\nவணக்கம் ${s.name}! உங்கள் OUT நேரம்: *${t}*\nகிளம்பும்போது கீழே உள்ள லிங்கைத் திறந்து OUT பதிவு செய்யவும்.\n\n*உங்கள் பதிவு லிங்க்:*\n${link}\n\nHello ${s.name}, your OUT time is *${t}*. Open the link above before leaving and tap OUT.`;
+    const m = kind==='in' ? `*${orgName()}*\n*வருகைப் பதிவு · Attendance*\n\nவணக்கம் ${s.name}! உங்கள் IN நேரம்: *${t}*\nபிரான்ச் வந்ததும் கீழே உள்ள லிங்கைத் திறந்து IN பதிவு செய்யவும்.\n\n*உங்கள் பதிவு லிங்க்:*\n${link}\n\nHello ${s.name}, your IN time is *${t}*. Open the link above when you reach the branch to mark IN.`
+      : `*${orgName()}*\n*வருகைப் பதிவு · Attendance*\n\nவணக்கம் ${s.name}! உங்கள் OUT நேரம்: *${t}*\nகிளம்பும்போது கீழே உள்ள லிங்கைத் திறந்து OUT பதிவு செய்யவும்.\n\n*உங்கள் பதிவு லிங்க்:*\n${link}\n\nHello ${s.name}, your OUT time is *${t}*. Open the link above before leaving and tap OUT.`;
     return 'https://wa.me/'+p+'?text='+encodeURIComponent(m); }
-  const txt=`*சேலம் விக்னேஷ் ஹாஸ்பிட்டல்*\n*வருகைப் பதிவு · Attendance*\n\nவணக்கம் ${s.name}! உங்கள் வருகையைப் பதிவு செய்ய கீழே உள்ள லிங்கைத் திறக்கவும்.\n\n*உங்கள் பதிவு லிங்க்:*\n${link}\n\nகாலை பிரான்ச் வந்ததும் IN பதிவு செய்யவும்; மாலை கிளம்பும்போது OUT பதிவு செய்யவும். Location அனுமதி கேட்டால் Allow அழுத்தவும்.\n\nHello ${s.name}, open the link above to record attendance. Mark IN when you arrive and OUT before leaving. Allow location access when asked.`;
+  const txt=`*${orgName()}*\n*வருகைப் பதிவு · Attendance*\n\nவணக்கம் ${s.name}! உங்கள் வருகையைப் பதிவு செய்ய கீழே உள்ள லிங்கைத் திறக்கவும்.\n\n*உங்கள் பதிவு லிங்க்:*\n${link}\n\nகாலை பிரான்ச் வந்ததும் IN பதிவு செய்யவும்; மாலை கிளம்பும்போது OUT பதிவு செய்யவும். Location அனுமதி கேட்டால் Allow அழுத்தவும்.\n\nHello ${s.name}, open the link above to record attendance. Mark IN when you arrive and OUT before leaving. Allow location access when asked.`;
   return 'https://wa.me/'+p+'?text='+encodeURIComponent(txt);
 }
 
@@ -922,13 +958,13 @@ async function showQr(id,fresh){
   }
   try{ await loadQr(); }catch(er){ return toast(er.message); }
   try{ localStorage.setItem('vh_disp_'+b.id,JSON.stringify({id:b.id,name:b.name,qr:b.qr})); }catch{}
-  const q=qrcode(0,'M'); q.addData(appBase()+'?q='+b.id+'-'+b.qr); q.make();
+  const q=qrcode(0,'M'); q.addData(appBase()+'?'+(tq()?tq()+'&':'')+'q='+b.id+'-'+b.qr); q.make();
   $('qrImg').innerHTML=q.createSvgTag({cellSize:8,margin:4,scalable:true});
   $('qrName').textContent=b.name; qrOpen=b.id; $('qrBox').classList.remove('hide');
 }
 $('qrLive').onclick=()=>{ if(!qrOpen) return; const b=(cfg.branches||[]).find(x=>x.id===qrOpen);
   if(b?.qr){ try{localStorage.setItem('vh_disp_'+b.id,JSON.stringify({id:b.id,name:b.name,qr:b.qr}));}catch{} }
-  $('qrBox').classList.add('hide'); go('display-'+qrOpen); };
+  $('qrBox').classList.add('hide'); location.href=location.pathname+(tq()?'?'+tq():'')+'#display-'+qrOpen; location.reload(); };
 $('qrClose').onclick=()=>{ $('qrBox').classList.add('hide'); qrOpen=null; };
 $('qrBox').onclick=e=>{ if(e.target===$('qrBox')) $('qrClose').onclick(); };
 $('qrNew').onclick=()=>{ const k=$('qrNew').dataset;
@@ -1019,14 +1055,14 @@ async function staffMode(){
     try{
       const res=await store.staffList(qrScan);
       d=res.date||d; $('sDate').textContent=fmtDate(d);
-      $('sName').textContent=res.branch?res.branch.name:L('சேலம் விக்னேஷ் ஹாஸ்பிட்டல்');
+      $('sName').textContent=res.branch?res.branch.name:orgName(); if(res.org) paintOrg(res.org);
       $('sGeo').textContent=res.branch?L('ஸ்கேன் செய்த பிரான்ச்: ')+res.branch.name:'';
       $('sOpts').classList.add('hide'); btn.classList.add('hide'); $('sPick').classList.remove('hide');
       const brId=res.branch?.id||'';
       const sorted=res.staff.slice().sort((a,b)=>(a.branch===brId?0:1)-(b.branch===brId?0:1)||a.name.localeCompare(b.name));
       $('sPickSel').innerHTML=sorted.map(x=>`<option value="${esc(x.id)}">${esc(x.name)}</option>`).join('')||`<option value="">${esc(L('இன்னும் ஊழியர்கள் இல்லை. கீழே சேர்க்கவும்.'))}</option>`;
       $('sPickBtn').disabled=!sorted.length;
-      $('sPickBtn').onclick=()=>{ const v=$('sPickSel').value; if(!v) return; try{localStorage.setItem('vh_sid',v);}catch{} go('s-'+v); };
+      $('sPickBtn').onclick=()=>{ const v=$('sPickSel').value; if(!v) return; try{localStorage.setItem(SIDKEY,v);}catch{} go('s-'+v); };
       onLang=()=>{ $('sDate').textContent=fmtDate(d); $('sGeo').textContent=res.branch?L('ஸ்கேன் செய்த பிரான்ச்: ')+res.branch.name:''; };
       return;
     }catch(er){
@@ -1034,13 +1070,13 @@ async function staffMode(){
       last={er}; onLang(); return;
     }
   }
-  try{ info=await store.hello(staffId,qrScan||undefined); d=info.date||d; }
+  try{ info=await store.hello(staffId,qrScan||undefined); d=info.date||d; if(info.org) paintOrg(info.org); }
   catch(er){
     onLang=()=>{ $('sDate').textContent=fmtDate(d); $('sName').textContent=er.reason==='device'?L('போன் பூட்டப்பட்டுள்ளது'):L('லிங்க் தவறானது'); btn.textContent=L('நிர்வாகத்தைத் தொடர்பு கொள்ளவும்'); showMsg(); };
     last={er}; onLang(); return;
   }
   /* remember who uses this phone, so scanning a branch QR later knows the staff member */
-  if(!info.preview){ try{ localStorage.setItem('vh_sid',staffId); }catch{} }
+  if(!info.preview){ try{ localStorage.setItem(SIDKEY,staffId); }catch{} }
   /* QR rule on: marking needs a valid branch QR scan (info.qr = branch name, false = old/invalid code) */
   const qrOk=!info.needQr || !!info.qr;
   $('sName').textContent=info.name; $('sDate').textContent=fmtDate(d);
@@ -1126,7 +1162,7 @@ async function displayMode(){
     if(slot!==lastSlot){
       lastSlot=slot;
       const tok=await qrToken(b.qr,b.id,slot);
-      const base=DEMO?(location.origin+location.pathname+'?demo&q='):(appBase()+'?q=');
+      const base=DEMO?(location.origin+location.pathname+'?demo&q='):(appBase()+'?'+(tq()?tq()+'&':'')+'q=');
       const q=qrcode(0,'M'); q.addData(base+b.id+'-'+slot+'-'+tok); q.make();
       $('dQr').innerHTML=q.createSvgTag({cellSize:8,margin:4,scalable:true});
     }
@@ -1143,30 +1179,62 @@ async function start(){
   if(isStaff) return staffMode();
   if(!isAdmin) return;
   if(DEMO) return boot();   // demo data lives only in this browser — no login needed
-  /* live version: admin must sign in with Firebase Auth and be listed in the "admins" collection */
+  /* live version: username (or old e-mail login) + password + serial key. The server checks the role, the key and the licence. */
   const auth=store.auth, gate=$('pinGate'), btn=$('logBtn');
+  const licGet=uid=>{ try{ return localStorage.getItem('vh_lic_'+uid)||''; }catch{ return ''; } };
+  const licSet=(uid,k)=>{ try{ k?localStorage.setItem('vh_lic_'+uid,k):localStorage.removeItem('vh_lic_'+uid); }catch{} };
+  const normKey=s=>String(s||'').toUpperCase().replace(/\s+/g,'');
+  const LERR={ 'bad-key':'சீரியல் கீ தவறு', 'key-blocked':'இந்த கீ தடை செய்யப்பட்டுள்ளது', 'key-missing':'இந்த சீரியல் கீ இல்லை', 'key-used':'இந்த கீ ஏற்கனவே பயன்படுத்தப்பட்டது',
+    'not-your-key':'இந்த கீ உங்கள் விற்பனையாளருடையது அல்ல', 'not-allowed':'இந்தக் கணக்குக்கு அட்மின் அனுமதி இல்லை', 'blocked':'இந்தக் கணக்கு நிறுத்தப்பட்டுள்ளது' };
+  const lerr=er=>L(LERR[er.code]||LERR[er.message]||('பிழை: '+(er.message||er)));
+  let pendingKey=null, booted=false;
   $('pinF').onsubmit=async e=>{
     e.preventDefault(); btn.disabled=true; btn.textContent=L('உள்நுழைகிறது…');
-    try{ await auth.signInWithEmailAndPassword($('logEmail').value.trim(),$('logPass').value); $('logPass').value=''; }
-    catch(er){ toast(/invalid-credential|wrong-password|user-not-found|invalid-email|invalid-login/.test(er.code||'')?L('மின்னஞ்சல் அல்லது கடவுச்சொல் தவறு'):L('பிழை: ')+er.message); }
+    const id=$('logEmail').value.trim(), email=id.includes('@')?id:id.toLowerCase()+'@'+LOGIN_DOMAIN;
+    pendingKey=normKey($('logKey').value);
+    try{ await auth.signInWithEmailAndPassword(email,$('logPass').value); $('logPass').value=''; }
+    catch(er){ pendingKey=null; toast(/invalid-credential|wrong-password|user-not-found|invalid-email|invalid-login|user-disabled/.test(er.code||'')?L('Username அல்லது Password தவறு'):L('பிழை: ')+er.message); }
     btn.disabled=false; btn.textContent=L('உள்நுழை');
   };
-  $('logoutBtn').onclick=()=>auth.signOut();
-  let booted=false;
+  const logout=async()=>{ const u=auth.currentUser; if(u) licSet(u.uid,null); await auth.signOut(); };
+  $('logoutBtn').onclick=logout; $('lkOut').onclick=logout;
+  const licState=t=>{ if(!t||t.legacy) return {state:'none'}; if(t.active===false) return {state:'blocked'}; if(!t.activatedAt) return {state:'pending'};
+    if(t.expiresAt==null) return {state:'active',unlimited:true}; const left=Math.ceil((t.expiresAt-Date.now())/86400000); return left>0?{state:left<=7?'expiring':'active',left}:{state:'expired',left:0}; };
+  const TYPE={unlimited:'அன்லிமிட்டட்',year:'1 வருடம்',month:'1 மாதம்',trial:'ட்ரையல்'};
+  function showLic(){ const S=licState(TEN), bar=$('licBar'); if(S.state==='none'){ bar.classList.add('hide'); return; }
+    bar.classList.remove('hide'); bar.classList.toggle('w',S.state==='expiring');
+    $('licTxt').textContent=L('லைசென்ஸ்')+': '+L(TYPE[TEN.keyType]||TEN.keyType||'')+(TEN.keyType==='trial'?' '+TEN.keyDays+L(' நாள்'):'')+' · '+(S.unlimited?L('அன்லிமிட்டட்'):S.state==='expired'?L('முடிந்தது'):S.left+L(' நாள் மீதம்')+' ('+new Date(TEN.expiresAt).toLocaleDateString(LANG==='en'?'en-IN':'ta-IN',{day:'numeric',month:'short',year:'numeric'})+')');
+    if((S.state==='expired'||S.state==='blocked') && $('lockGate').classList.contains('hide')) showLock(false); }
+  function showLock(canClose){ const S=licState(TEN);
+    $('lkH').textContent=canClose?L('லைசென்ஸ் renew'):S.state==='blocked'?L('கணக்கு நிறுத்தப்பட்டுள்ளது'):L('லைசென்ஸ் முடிந்தது');
+    $('lkTxt').textContent=(orgName()||'')+' — '+L('உங்கள் விற்பனையாளரிடமிருந்து பெற்ற புதிய சீரியல் கீயைப் போடவும்.')+(BRAND.support?' '+L('சப்போர்ட்')+': '+BRAND.support:'');
+    $('lkClose').classList.toggle('hide',!canClose); $('lockGate').classList.remove('hide'); $('lkKey').value=''; $('lkKey').focus(); }
+  $('licRenew').onclick=()=>showLock(true);
+  $('lkClose').onclick=()=>$('lockGate').classList.add('hide');
+  $('lkF').onsubmit=async e=>{ e.preventDefault(); $('lkBtn').disabled=true;
+    try{ const key=normKey($('lkKey').value); await store.renew(key); if(auth.currentUser) licSet(auth.currentUser.uid,key); toast(L('லைசென்ஸ் renew ஆனது')); setTimeout(()=>location.reload(),900); }
+    catch(er){ toast(lerr(er)); } $('lkBtn').disabled=false; };
   auth.onAuthStateChanged(async u=>{
     if(!u){ if(booted) return location.reload(); gate.classList.remove('hide'); $('logEmail').focus(); return; }
-    const ok=await store.isAdminUser(u.uid).catch(()=>false);
-    if(!ok){ toast(L('இந்தக் கணக்குக்கு அட்மின் அனுமதி இல்லை')); await auth.signOut(); return; }
+    if(booted) return;
+    const key=pendingKey!==null?pendingKey:licGet(u.uid); pendingKey=null;
+    let r; try{ r=await store.activate(key); }catch(er){ toast(lerr(er)); await auth.signOut(); return; }
+    licSet(u.uid,key); TID=r.id||'main'; TEN=r;
     gate.classList.add('hide'); $('logoutBtn').classList.remove('hide');
-    if(!booted){ booted=true; boot(); }
+    store.brandWatch(b=>{ BRAND=b||{}; showLic(); });
+    if(!r.legacy) store.tenantWatch(t=>{ if(t){ TEN={...TEN,...t}; showLic(); } });
+    showLic(); setInterval(showLic,60000);
+    const S=licState(TEN); if(S.state==='expired'||S.state==='blocked') return;
+    booted=true; boot();
   });
 }
-function subCfg(){ let filled=false; store.cfg(c=>{ cfg={...DEF_CFG,...c}; showCfg(); renderAdmin();
+function subCfg(){ let filled=false; store.cfg(c=>{ cfg={...DEF_CFG,...c}; paintOrg(); showCfg(); renderAdmin();
+  if(!DEMO && TEN && TID!=='main' && c.orgName!==TEN.name) store.setCfg({orgName:TEN.name}).catch(()=>{});
   /* the WhatsApp server reads the app link from settings — save APP_URL there once if it is empty */
   if(!DEMO && !filled){ const fix={};
     if(!c.url && APP_URL) fix.url=APP_URL;
     /* first sign-in on a new project: create the 3 branches with their timings, and the 15-min reminder default */
-    if(!(c.branches||[]).length){ fix.branches=BRANCHES.map(b=>({...b,lat:null,lng:null,wifi:[]})); fix.start='10:00'; fix.end='20:30'; if(c.before===undefined) fix.before=15; }
+    if(TID==='main' && !(c.branches||[]).length){ fix.branches=BRANCHES.map(b=>({...b,lat:null,lng:null,wifi:[]})); fix.start='10:00'; fix.end='20:30'; if(c.before===undefined) fix.before=15; }
     if(Object.keys(fix).length){ filled=true; store.setCfg(fix).catch(()=>{}); } } }); }
 function boot(){ if(!DEMO) subCfg(); store.staff(r=>{staff=r;staffById=Object.fromEntries(r.map(x=>[x.id,x]));renderAdmin();}); subDay(); subMon(); subRem();
   /* every minute: refresh, and if the page was left open past midnight, move "today" forward */

@@ -9,7 +9,14 @@
  *      - one IN and one OUT per day
  *    and records the time from the server clock (India time), never the phone's clock.
  * 2. registerWifi (callable) — admin, standing at a branch on its Wi-Fi, saves that Wi-Fi's public IP.
- * 3. attendanceReminders (scheduled) — automatic WhatsApp reminders.
+ * 3. attendanceReminders (scheduled) — automatic WhatsApp reminders, for every hospital with a valid licence.
+ * 4. Super admin / reseller / licence functions (bottom of this file): bootstrapSuper, createReseller,
+ *    generateKeys, blockKey, createAdmin, setUserActive, resetPassword, activateLicence, renewLicence.
+ *
+ * Hospitals (tenants): "main" = Vignesh Hospital, data stays at the root (config/, staff/, att/ …) exactly as before.
+ * Every other hospital's data lives under tenants/<id>/config, staff, att, remind, devices, deviceOwners.
+ * Licence of each hospital: tenants/<id> (for main: tenants/main, created from the super admin panel).
+ * Until tenants/main exists, Vignesh keeps working with the old "admins" login and no licence check.
  *
  * Secrets for WhatsApp (set once):
  *   firebase functions:secrets:set WA_TOKEN      (WhatsApp Cloud API permanent token)
@@ -27,6 +34,22 @@ initializeApp();
 const db = getFirestore();
 
 const REGION = "asia-south1";
+const LOGIN_DOMAIN = "users.vhattendance.app"; // must match public/core.js and public/index.html
+const DAY = 86400000;
+
+/* ---------------- hospitals (tenants) ---------------- */
+const cleanTid = (t) => { const s = String(t || "main").replace(/[^A-Za-z0-9_-]/g, "").slice(0, 40); return s || "main"; };
+/** where a hospital's data lives: main = root, others = tenants/<id> */
+const base = (tid) => (tid === "main" ? db : db.collection("tenants").doc(tid));
+function licenceOk(t, now = Date.now()) {
+  return !!(t && t.active !== false && t.activatedAt && (t.expiresAt == null || t.expiresAt > now));
+}
+/** null = OK. main without a licence doc = legacy mode (allowed). */
+async function licenceProblem(tid) {
+  const t = await db.collection("tenants").doc(tid).get();
+  if (!t.exists) return tid === "main" ? null : "nostaff";
+  return licenceOk(t.data()) ? null : "licence";
+}
 const WA_TOKEN = defineSecret("WA_TOKEN");
 const WA_PHONE_ID = defineSecret("WA_PHONE_ID");
 const TEMPLATE_LANG = defineString("TEMPLATE_LANG", { default: "en" }); // language code of the approved template
@@ -122,9 +145,19 @@ const fail = (reason, extra = {}) => {
   return new HttpsError("failed-precondition", reason, { reason, ...extra });
 };
 
-async function isAdminUid(uid) {
+/** hospital admin of this tenant: new login (users/<uid>) or, for main, the old "admins" list */
+async function isAdminUid(uid, tid = "main") {
   if (!uid) return false;
-  return (await db.collection("admins").doc(uid).get()).exists;
+  const u = await db.collection("users").doc(uid).get();
+  if (u.exists) { const d = u.data(); return d.role === "admin" && d.active !== false && d.tenantId === tid; }
+  return tid === "main" && (await db.collection("admins").doc(uid).get()).exists;
+}
+/** tenant of a signed-in hospital admin, or null */
+async function adminTenant(uid) {
+  if (!uid) return null;
+  const u = await db.collection("users").doc(uid).get();
+  if (u.exists) { const d = u.data(); return d.role === "admin" && d.active !== false ? d.tenantId : null; }
+  return (await db.collection("admins").doc(uid).get()).exists ? "main" : null;
 }
 
 /** 30-second rotating QR token (HMAC-SHA256) and verification. */
@@ -150,10 +183,10 @@ function verifyQr(all, q, rotOnly) {
 }
 
 /** Strict 1-to-1 phone lock: 1 staff <-> 1 phone. Admin can reset via devices/{sid}. */
-async function bindDevice(sid, device) {
+async function bindDevice(B, sid, device) {
   if (typeof device !== "string" || !/^[a-f0-9]{32}$/.test(device)) throw fail("device");
-  const ref = db.collection("devices").doc(sid);
-  const ownerRef = db.collection("deviceOwners").doc(device);
+  const ref = B.collection("devices").doc(sid);
+  const ownerRef = B.collection("deviceOwners").doc(device);
   await db.runTransaction(async (tx) => {
     const [d, o] = await Promise.all([tx.get(ref), tx.get(ownerRef)]);
     if (d.exists && d.data().key !== device) throw fail("device");
@@ -166,7 +199,10 @@ async function bindDevice(sid, device) {
 exports.attendance = onCall({ region: REGION }, async (request) => {
   const { action, sid, device } = request.data || {};
   const lat = Number(request.data?.lat), lng = Number(request.data?.lng), acc = Math.round(Number(request.data?.acc));
-  const cfgSnap = await db.collection("config").doc("main").get();
+  const tid = cleanTid(request.data?.tenantId), B = base(tid);
+  const lic = await licenceProblem(tid);
+  if (lic) throw fail(lic);
+  const cfgSnap = await B.collection("config").doc("main").get();
   const cfg = cfgSnap.exists ? cfgSnap.data() : {}, R = rulesOf(cfg);
   const all = cfg.branches || [];
   const q = request.data?.qr || {};
@@ -176,8 +212,9 @@ exports.attendance = onCall({ region: REGION }, async (request) => {
   /* When a staff member scans a branch QR on a phone that hasn't selected their name yet */
   if (action === "staffList") {
     if (!qrBr) throw fail(qrCheck.reason || "qr");
-    const staffListSnap = await db.collection("staff").orderBy("name").get();
+    const staffListSnap = await B.collection("staff").orderBy("name").get();
     return {
+      org: cfg.orgName || "",
       branch: { id: qrBr.id, name: qrBr.name },
       date: nowIST().date,
       staff: staffListSnap.docs.map((d) => ({ id: d.id, name: d.data().name, branch: d.data().branch || "" })),
@@ -186,24 +223,24 @@ exports.attendance = onCall({ region: REGION }, async (request) => {
 
   if (typeof sid !== "string" || !/^[A-Za-z0-9_-]{1,64}$/.test(sid)) throw fail("nostaff");
 
-  const staffSnap = await db.collection("staff").doc(sid).get();
+  const staffSnap = await B.collection("staff").doc(sid).get();
   if (!staffSnap.exists) throw fail("nostaff");
   const s = staffSnap.data();
   const now = nowIST(), nowMin = toMin(now.hm);
 
   // An admin opening a staff link (e.g. "Open link" in the admin page) only previews it:
   // the phone is not locked and nothing can be marked.
-  const preview = await isAdminUid(request.auth?.uid);
+  const preview = await isAdminUid(request.auth?.uid, tid);
 
   if (action === "hello") {
-    if (!preview) await bindDevice(sid, device);
-    return { name: s.name, date: now.date, needGps: R.reqGps, needQr: R.reqQr, preview,
+    if (!preview) await bindDevice(B, sid, device);
+    return { org: cfg.orgName || "", name: s.name, date: now.date, needGps: R.reqGps, needQr: R.reqQr, preview,
       qr: q.t ? (qrBr ? qrBr.name : false) : null, qrReason: qrCheck.reason };
   }
   // in / out / perm (time range) / pout / pback / leave
   if (!["in", "out", "perm", "pout", "pback", "leave"].includes(action)) throw new HttpsError("invalid-argument", "action");
   if (preview) throw fail("admin");
-  await bindDevice(sid, device);
+  await bindDevice(B, sid, device);
   if (!all.length) throw fail("nobranch");
 
   // 1. Branch QR code (main check): the mark must come from scanning a branch's current QR.
@@ -252,7 +289,7 @@ exports.attendance = onCall({ region: REGION }, async (request) => {
   }
 
   // 5. Save attendance (IN / OUT / Permission / Leave).
-  const ref = db.collection("att").doc(`${now.date}_${sid}`);
+  const ref = B.collection("att").doc(`${now.date}_${sid}`);
   const netRec = { ip, net, branch: onWifi.includes(br) ? br.id : "" };
   const via = R.reqQr ? "qr" : "link";
   const hmRe = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -310,14 +347,16 @@ exports.attendance = onCall({ region: REGION }, async (request) => {
         outShift: shift.out,
       }, { merge: true });
     }
-    logger.info(`${action} ${s.name} @ ${br.name} ${now.hm} ip=${ip}`);
+    logger.info(`[${tid}] ${action} ${s.name} @ ${br.name} ${now.hm} ip=${ip}`);
     return { ok: true, kind: action, time: now.hm, bname: br.name, dist: geo ? geo.dist : null };
   });
 });
 
 /** Admin only: save the public IP of the Wi-Fi the admin is connected to, for one branch. */
 exports.registerWifi = onCall({ region: REGION }, async (request) => {
-  if (!(await isAdminUid(request.auth?.uid))) throw new HttpsError("permission-denied", "Admin only");
+  const tid = await adminTenant(request.auth?.uid);
+  if (!tid) throw new HttpsError("permission-denied", "Admin only");
+  if (await licenceProblem(tid)) throw new HttpsError("failed-precondition", "Licence expired");
   const branch = request.data?.branch;
   const ip = clientIp(request.rawRequest), net = netKey(ip);
   /* The same Wi-Fi usually has both an IPv4 and an IPv6 address, and phones and laptops do not
@@ -326,7 +365,7 @@ exports.registerWifi = onCall({ region: REGION }, async (request) => {
   const nets = [...new Set([net, ...extra].filter(Boolean))];
   logger.info("registerWifi", { branch, ip, nets, xff: request.rawRequest?.headers?.["x-forwarded-for"] });
   if (!nets.length) throw new HttpsError("failed-precondition", `Could not read the network address (${ip || "empty"})`);
-  const ref = db.collection("config").doc("main");
+  const ref = base(tid).collection("config").doc("main");
   return db.runTransaction(async (tx) => {
     const cfg = (await tx.get(ref)).data() || {};
     const brs = cfg.branches || [];
@@ -363,28 +402,25 @@ async function sendTemplate({ to, template, params, token, phoneId }) {
   return body;
 }
 
-exports.attendanceReminders = onSchedule(
-  { schedule: "every 1 minutes", timeZone: "Asia/Kolkata", region: REGION, secrets: [WA_TOKEN, WA_PHONE_ID] },
-  async () => {
-    const cfgSnap = await db.collection("config").doc("main").get();
+async function remindTenant(tid, date, hm) {
+    const B = base(tid);
+    const cfgSnap = await B.collection("config").doc("main").get();
     const cfg = cfgSnap.exists ? cfgSnap.data() : {};
     if (!cfg.autoSend) return;
 
-    const { date, hm, weekday } = nowIST();
-    if (SKIP_SUNDAY.value() === "true" && weekday === "Sun") return;
     if (!/^https:\/\/(?!localhost|127\.|0\.0\.0\.0)/i.test(String(cfg.url || ""))) {
-      logger.warn("config.main.url (app link) is empty or not a public https link — set it in the admin page");
+      logger.warn(`[${tid}] ` + "config.main.url (app link) is empty or not a public https link — set it in the admin page");
       return;
     }
 
     const nowMin = toMin(hm);
     const before = cfg.before === undefined || cfg.before === "" ? 15 : Number(cfg.before) || 0; // default: 15 min before IN and OUT
     const template = cfg.tpl || "attendance_reminder";
-    const base = String(cfg.url).split("#")[0];
+    const link = String(cfg.url).split("#")[0].split("?")[0] + (tid === "main" ? "" : `?t=${tid}`);
 
     const [staffSnap, attSnap] = await Promise.all([
-      db.collection("staff").get(),
-      db.collection("att").where("date", "==", date).get(),
+      B.collection("staff").get(),
+      B.collection("att").where("date", "==", date).get(),
     ]);
     const att = Object.fromEntries(attSnap.docs.map((d) => [d.data().sid, d.data()]));
 
@@ -402,7 +438,7 @@ exports.attendanceReminders = onSchedule(
         const late = (nowMin - due + 1440) % 1440;
         if (late > LATE_WINDOW_MIN) continue;           // not due yet, or too late to send
 
-        const ref = db.collection("remind").doc(`${date}_${s.id}_${kind}`);
+        const ref = B.collection("remind").doc(`${date}_${s.id}_${kind}`);
         try {
           await ref.create({ sid: s.id, date, kind, at: hm, by: "auto", status: "sending" }); // claim: fails if already sent
         } catch { continue; }
@@ -414,17 +450,239 @@ exports.attendanceReminders = onSchedule(
           await sendTemplate({
             to: phoneE164(s.phone),
             template,
-            params: [s.name, t12(shift[kind]), `${base}#s-${s.id}`], // {{1}} name, {{2}} time, {{3}} link
+            params: [s.name, t12(shift[kind]), `${link}#s-${s.id}`], // {{1}} name, {{2}} time, {{3}} link
             token: WA_TOKEN.value(),
             phoneId: WA_PHONE_ID.value(),
           });
           await ref.set({ status: "sent" }, { merge: true });
-          logger.info(`sent ${kind} reminder to ${s.name} (${shift.branchName})`);
+          logger.info(`[${tid}] sent ${kind} reminder to ${s.name} (${shift.branchName})`);
         } catch (e) {
           await ref.set({ status: "failed", error: String(e.message || e) }, { merge: true });
-          logger.error(`failed ${kind} reminder to ${s.name}: ${e.message}`);
+          logger.error(`[${tid}] failed ${kind} reminder to ${s.name}: ${e.message}`);
         }
       }
     }
+}
+
+exports.attendanceReminders = onSchedule(
+  { schedule: "every 1 minutes", timeZone: "Asia/Kolkata", region: REGION, secrets: [WA_TOKEN, WA_PHONE_ID] },
+  async () => {
+    const { date, hm, weekday } = nowIST();
+    if (SKIP_SUNDAY.value() === "true" && weekday === "Sun") return;
+    const ids = new Set(["main"]);
+    (await db.collection("tenants").where("active", "==", true).get()).docs.forEach((d) => ids.add(d.id));
+    for (const tid of ids) {
+      if (await licenceProblem(tid)) continue; // expired / blocked → no reminders
+      try { await remindTenant(tid, date, hm); } catch (e) { logger.error(`[${tid}] reminders: ${e.message}`); }
+    }
   }
 );
+
+/* ================================================================== */
+/* Super admin / reseller / licence                                    */
+/* ================================================================== */
+const { getAuth } = require("firebase-admin/auth");
+const SETUP_CODE = defineSecret("SETUP_CODE");
+const lfail = (code, status = "failed-precondition") => { throw new HttpsError(status, code, { code }); };
+const KEY_TYPES = { unlimited: null, year: 365, month: 30, trial: 7 };
+const keyDays = (type, days) => (type === "trial" ? Math.min(7, Math.max(1, Math.round(+days || 1))) : KEY_TYPES[type]);
+const normUser = (u) => String(u || "").trim().toLowerCase();
+const validUser = (u) => /^[a-z0-9._]{3,30}$/.test(u);
+const normKey = (s) => String(s || "").toUpperCase().replace(/\s+/g, "");
+const KEY_ALPH = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+const rnd = (n) => Array.from({ length: n }, () => KEY_ALPH[crypto.randomInt(KEY_ALPH.length)]).join("");
+const newKey = (prefix) => `${String(prefix || "VH").toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 4) || "VH"}-${rnd(4)}-${rnd(4)}-${rnd(4)}`;
+const opts = { region: REGION };
+
+async function caller(req, roles) {
+  if (!req.auth) lfail("not-allowed", "unauthenticated");
+  const d = await db.collection("users").doc(req.auth.uid).get();
+  if (!d.exists) lfail("not-allowed", "permission-denied");
+  const m = { uid: d.id, ...d.data() };
+  if (!m.active || !roles.includes(m.role)) lfail("not-allowed", "permission-denied");
+  return m;
+}
+async function newAuthUser(username, password, displayName) {
+  username = normUser(username);
+  if (!validUser(username)) lfail("bad-username", "invalid-argument");
+  if (String(password || "").length < 6) lfail("weak-password", "invalid-argument");
+  try {
+    const u = await getAuth().createUser({ email: `${username}@${LOGIN_DOMAIN}`, password, displayName: displayName || username });
+    return { uid: u.uid, username };
+  } catch (e) {
+    if (e.code === "auth/email-already-exists") lfail("user-taken", "already-exists");
+    throw e;
+  }
+}
+/** super: anyone but super; reseller: only users it created */
+async function managed(m, uid) {
+  const d = await db.collection("users").doc(String(uid || "")).get();
+  if (!d.exists) lfail("not-found", "not-found");
+  const u = d.data();
+  if (m.role === "super" ? u.role === "super" : u.parent !== m.uid) lfail("not-allowed", "permission-denied");
+  return { ref: d.ref, ...u };
+}
+
+/** one time: create the first super admin (needs the SETUP_CODE secret) */
+exports.bootstrapSuper = onCall({ ...opts, secrets: [SETUP_CODE] }, async (req) => {
+  const { username, password, name, setupCode } = req.data || {};
+  if (!setupCode || setupCode !== SETUP_CODE.value()) lfail("not-allowed", "permission-denied");
+  const any = await db.collection("users").where("role", "==", "super").limit(1).get();
+  if (!any.empty) lfail("not-allowed", "already-exists");
+  const u = await newAuthUser(username, password, name);
+  await db.collection("users").doc(u.uid).set({ role: "super", username: u.username, name: name || "Super Admin", phone: "", parent: null, active: true, created: Date.now() });
+  await db.collection("brand").doc("main").set({ name: "VH Attendance", tagline: "", color: "#0b4f8a", support: "", keyPrefix: "VH" }, { merge: true });
+  return { uid: u.uid };
+});
+
+exports.createReseller = onCall(opts, async (req) => {
+  await caller(req, ["super"]);
+  const { name, phone, username, password } = req.data || {};
+  if (!name) lfail("missing", "invalid-argument");
+  const u = await newAuthUser(username, password, name);
+  await db.collection("users").doc(u.uid).set({ role: "reseller", username: u.username, name, phone: phone || "", parent: "super", active: true, created: Date.now() });
+  return { uid: u.uid };
+});
+
+exports.generateKeys = onCall(opts, async (req) => {
+  await caller(req, ["super"]);
+  let { type, days, count, owner, note } = req.data || {};
+  if (!(type in KEY_TYPES)) lfail("bad-type", "invalid-argument");
+  owner = owner || "super";
+  if (owner !== "super") {
+    const o = await db.collection("users").doc(owner).get();
+    if (!o.exists || o.data().role !== "reseller") lfail("not-found", "not-found");
+  }
+  count = Math.min(500, Math.max(1, Math.round(+count || 1)));
+  const brand = (await db.collection("brand").doc("main").get()).data() || {};
+  const now = Date.now(), batch = db.batch(), out = [];
+  for (let i = 0; i < count; i++) {
+    const id = newKey(brand.keyPrefix);
+    batch.create(db.collection("keys").doc(id), { type, days: keyDays(type, days), owner, status: "unused", created: now + i, note: String(note || "").slice(0, 80), tenantId: null, blocked: false, createdBy: req.auth.uid });
+    out.push(id);
+  }
+  await batch.commit();
+  return out;
+});
+
+exports.blockKey = onCall(opts, async (req) => {
+  await caller(req, ["super"]);
+  const ref = db.collection("keys").doc(normKey(req.data && req.data.id));
+  if (!(await ref.get()).exists) lfail("not-found", "not-found");
+  await ref.update({ blocked: !!(req.data && req.data.on) });
+  return { ok: true };
+});
+
+/**
+ * Hospital + admin login from one unused key of the caller's stock.
+ * useMain (super admin only, once): the hospital is Vignesh — its existing root data is kept, nothing is moved.
+ */
+exports.createAdmin = onCall(opts, async (req) => {
+  const m = await caller(req, ["super", "reseller"]);
+  const { org, name, phone, username, password, useMain } = req.data || {};
+  if (!org || !req.data.key) lfail("missing", "invalid-argument");
+  if (useMain && m.role !== "super") lfail("not-allowed", "permission-denied");
+  const seller = m.role === "super" ? "super" : m.uid;
+  const keyRef = db.collection("keys").doc(normKey(req.data.key));
+  const check = (k) => {
+    if (!k.exists) lfail("key-missing", "not-found");
+    const d = k.data();
+    if (d.blocked) lfail("key-blocked");
+    if (d.status !== "unused") lfail("key-used");
+    if (d.owner !== seller) lfail("not-your-key", "permission-denied");
+    return d;
+  };
+  check(await keyRef.get());
+  const tRef = useMain ? db.collection("tenants").doc("main") : db.collection("tenants").doc();
+  if (useMain && (await tRef.get()).exists) lfail("main-exists", "already-exists");
+  const u = await newAuthUser(username, password, name || org);
+  try {
+    await db.runTransaction(async (tx) => {
+      const k = check(await tx.get(keyRef));
+      if (useMain && (await tx.get(tRef)).exists) lfail("main-exists", "already-exists");
+      const now = Date.now();
+      tx.update(keyRef, { status: "assigned", tenantId: tRef.id });
+      tx.set(tRef, { name: org, adminUid: u.uid, reseller: seller, key: keyRef.id, keyType: k.type, keyDays: k.days, activatedAt: null, expiresAt: null, active: true, created: now });
+      tx.set(db.collection("users").doc(u.uid), { role: "admin", username: u.username, name: name || "", phone: phone || "", parent: seller, tenantId: tRef.id, active: true, created: now });
+      if (!useMain) {
+        tx.set(tRef.collection("config").doc("main"), { orgName: org, start: "10:00", end: "20:30", before: 15, tpl: "attendance_reminder", autoSend: false, branches: [],
+          earlyMin: 0, inCutoff: 0, maxAcc: 100, reqQr: true, rotQr: true, reqWifi: false, reqGps: false, homeOnly: false });
+      }
+    });
+  } catch (e) {
+    await getAuth().deleteUser(u.uid).catch(() => {});
+    throw e;
+  }
+  return { uid: u.uid, tenantId: tRef.id };
+});
+
+exports.setUserActive = onCall(opts, async (req) => {
+  const m = await caller(req, ["super", "reseller"]);
+  const on = !!(req.data && req.data.on);
+  const u = await managed(m, req.data && req.data.uid);
+  await u.ref.update({ active: on });
+  await getAuth().updateUser(u.ref.id, { disabled: !on });
+  if (u.tenantId) await db.collection("tenants").doc(u.tenantId).update({ active: on });
+  return { ok: true };
+});
+
+exports.resetPassword = onCall(opts, async (req) => {
+  const m = await caller(req, ["super", "reseller"]);
+  const password = String((req.data && req.data.password) || "");
+  if (password.length < 6) lfail("weak-password", "invalid-argument");
+  const u = await managed(m, req.data && req.data.uid);
+  await getAuth().updateUser(u.ref.id, { password });
+  return { ok: true };
+});
+
+/** hospital admin login, step 3: the serial key must be the hospital's current key; first use starts the clock */
+exports.activateLicence = onCall(opts, async (req) => {
+  const tid = await adminTenant(req.auth && req.auth.uid);
+  if (!tid) lfail("not-allowed", "permission-denied");
+  const tRef = db.collection("tenants").doc(tid);
+  return db.runTransaction(async (tx) => {
+    const t = await tx.get(tRef);
+    if (!t.exists) { if (tid === "main") return { id: "main", legacy: true }; lfail("not-found", "not-found"); }
+    const d = t.data();
+    if (d.active === false) lfail("blocked", "permission-denied");
+    if (normKey(req.data && req.data.key) !== d.key) lfail("bad-key", "permission-denied");
+    const kRef = db.collection("keys").doc(d.key), k = await tx.get(kRef);
+    if (k.exists && k.data().blocked) lfail("key-blocked");
+    if (!d.activatedAt) {
+      const now = Date.now(), days = keyDays(d.keyType, d.keyDays);
+      d.activatedAt = now; d.expiresAt = days == null ? null : now + days * DAY;
+      tx.update(tRef, { activatedAt: d.activatedAt, expiresAt: d.expiresAt });
+      if (k.exists) tx.update(kRef, { status: "active", activatedAt: now });
+    }
+    return { id: t.id, ...d };
+  });
+});
+
+/** apply a new unused key: admin (key from own seller), reseller (own stock, own hospitals), super (any) */
+exports.renewLicence = onCall(opts, async (req) => {
+  let role, uid = req.auth && req.auth.uid, tid;
+  const u = uid ? await db.collection("users").doc(uid).get() : null;
+  if (u && u.exists && u.data().active && ["super", "reseller"].includes(u.data().role)) { role = u.data().role; tid = cleanTid(req.data && req.data.tenantId); }
+  else { tid = await adminTenant(uid); role = "admin"; if (!tid) lfail("not-allowed", "permission-denied"); }
+  const tRef = db.collection("tenants").doc(tid);
+  const kRef = db.collection("keys").doc(normKey(req.data && req.data.key));
+  return db.runTransaction(async (tx) => {
+    const t = await tx.get(tRef), k = await tx.get(kRef);
+    if (!t.exists) lfail("not-found", "not-found");
+    const d = t.data();
+    if (role === "reseller" && d.reseller !== uid) lfail("not-allowed", "permission-denied");
+    if (!k.exists) lfail("key-missing", "not-found");
+    const kd = k.data();
+    if (kd.blocked) lfail("key-blocked");
+    if (kd.status !== "unused") lfail("key-used");
+    if (role === "reseller" && kd.owner !== uid) lfail("not-your-key", "permission-denied");
+    if (role === "admin" && kd.owner !== d.reseller) lfail("not-your-key", "permission-denied");
+    const now = Date.now(), days = keyDays(kd.type, kd.days);
+    const from = Math.max(now, d.expiresAt || now);
+    const wasUnlimited = d.activatedAt && d.expiresAt == null;
+    const upd = { expiresAt: days == null || wasUnlimited ? null : from + days * DAY, activatedAt: d.activatedAt || now, key: kRef.id, keyType: kd.type, keyDays: kd.days, active: true };
+    tx.update(tRef, upd);
+    tx.update(kRef, { status: "active", tenantId: tid, activatedAt: now });
+    return { id: tid, ...d, ...upd };
+  });
+});
