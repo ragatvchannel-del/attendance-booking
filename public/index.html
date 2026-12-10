@@ -563,10 +563,10 @@ async function verifyLocalQr(brs,qr,rotOnly){
     const nowSlot=Math.floor(Date.now()/30000);
     if(Math.abs(nowSlot-qr.slot)>2) return {br:null,reason:'qrexp'};
     if(b.qr){ const exp=await qrToken(b.qr,b.id,qr.slot); if(exp!==qr.t) return {br:null,reason:'qrbad'}; }
-    return {br,reason:null};
+    return {br:b,reason:null};
   }
   if(rotOnly&&b.qr) return {br:null,reason:'qrexp'};
-  return {br,reason:null};
+  return {br:b,reason:null};
 }
 
 /* ---------- storage: local demo or Firebase ---------- */
@@ -690,7 +690,7 @@ async function fireStore(){
     cfg:cb=>T().collection('config').doc('main').onSnapshot(s=>cb(s.exists?s.data():{}),err),
     one:(id,cb)=>T().collection('att').doc(id).onSnapshot(s=>cb(s.exists?s.data():null),err),
     addStaff:(id,s)=>T().collection('staff').doc(id).set(s),
-    delStaff:id=>T().collection('staff').doc(id).delete(),
+    delStaff:async function(id){ await this.resetDevice(id).catch(()=>{}); await T().collection('staff').doc(id).delete(); },   // free the phone lock too
     setAtt:(id,p)=>T().collection('att').doc(id).set(p,{merge:true}),
     setCfg:c=>T().collection('config').doc('main').set(c,{merge:true}),
     rem:(d,cb)=>T().collection('remind').where('date','==',d).onSnapshot(s=>cb(list(s)),err),
@@ -1072,6 +1072,8 @@ async function staffMode(){
   }
   try{ info=await store.hello(staffId,qrScan||undefined); d=info.date||d; if(info.org) paintOrg(info.org); }
   catch(er){
+    /* QR scan with a saved staff ID that no longer exists (staff deleted/re-added): forget it and show the name picker */
+    if(er.reason==='nostaff' && qrScan && !hash.startsWith('s-')){ try{ localStorage.removeItem(SIDKEY); }catch{} location.reload(); return; }
     onLang=()=>{ $('sDate').textContent=fmtDate(d); $('sName').textContent=er.reason==='device'?L('போன் பூட்டப்பட்டுள்ளது'):L('லிங்க் தவறானது'); btn.textContent=L('நிர்வாகத்தைத் தொடர்பு கொள்ளவும்'); showMsg(); };
     last={er}; onLang(); return;
   }
