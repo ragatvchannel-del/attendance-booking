@@ -301,7 +301,7 @@ select{border:1px solid var(--line);background:var(--bg);color:var(--ink);paddin
 .brList{display:grid;gap:12px}.brList .muted{color:#fff;opacity:.8}</style>
 <div id="landing" class="hide"><div class="in">
   <button type="button" class="langT">English</button>
-  <h1 data-org>சேலம் விக்னேஷ் ஹாஸ்பிட்டல்</h1>
+  <h1>RV Groups</h1>
   <p>வருகைப் பதிவு — உங்கள் பிரான்ச்சைத் தேர்வு செய்தால் அதன் நேரடி QR திறக்கும்.</p>
   <div id="brList" class="brList"><span class="muted">காத்திருக்கவும்…</span></div>
 </div></div>
@@ -1235,7 +1235,7 @@ async function landingMode(){
       :`<span class="muted">${esc(L('பிரான்ச் அமைக்கப்படவில்லை'))}</span>`;
     box.querySelectorAll('button[data-br]').forEach(x=>x.onclick=()=>go('display-'+x.dataset.br)); };
   onLang=draw;
-  try{ const r=await store.screen(); list=r.branches||[]; if(r.org) paintOrg(r.org); }catch(er){ err=er; }
+  try{ const r=await store.screen(); list=r.branches||[]; }catch(er){ err=er; }   // title stays "RV Groups"
   draw();
 }
 
