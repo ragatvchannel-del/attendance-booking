@@ -297,12 +297,13 @@ select{border:1px solid var(--line);background:var(--bg);color:var(--ink);paddin
 .lic.w{background:#ffe08a;color:#3a2a00}.lic span{flex:1 1 240px}.lic button{min-height:36px;padding:0 12px;background:rgba(255,255,255,.18);color:inherit;border:1px solid currentColor;font-size:14px}</style>
 <style>#landing{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px 16px;background:var(--blue);color:#fff;text-align:center}
 #landing .in{max-width:440px}#landing h1{font-size:clamp(30px,6vw,42px);font-weight:800}#landing p{opacity:.9;margin:14px 0 26px}
-#landing button{background:#fff;color:#0b4f8a;width:100%;min-height:56px;font-size:18px;border-radius:14px}</style>
+#landing button{background:#fff;color:#0b4f8a;width:100%;min-height:56px;font-size:18px;border-radius:14px}
+.brList{display:grid;gap:12px}.brList .muted{color:#fff;opacity:.8}</style>
 <div id="landing" class="hide"><div class="in">
   <button type="button" class="langT">English</button>
-  <h1>சேலம் விக்னேஷ் ஹாஸ்பிட்டல்</h1>
-  <p>ஊழியர் வருகைப் பதிவு. ஊழியர்கள் WhatsApp-இல் வந்த தங்கள் சொந்த லிங்க்கைத் திறக்கவும்.</p>
-  <button type="button" id="toAdmin">அட்மின் பேனல் →</button>
+  <h1 data-org>சேலம் விக்னேஷ் ஹாஸ்பிட்டல்</h1>
+  <p>வருகைப் பதிவு — உங்கள் பிரான்ச்சைத் தேர்வு செய்தால் அதன் நேரடி QR திறக்கும்.</p>
+  <div id="brList" class="brList"><span class="muted">காத்திருக்கவும்…</span></div>
 </div></div>
 <div id="pinGate" class="hide"><form id="pinF"><button type="button" class="langT ghost">English</button><b>அட்மின் உள்நுழைவு</b>
   <input id="logEmail" autocomplete="username" autocapitalize="none" required placeholder="Username">
@@ -479,6 +480,8 @@ const EN = {
  "இது உங்கள் சொந்த போன் என்றால், மேலே உள்ள “Chrome-இல் திற” அழுத்தவும்.":"If this is your own phone, tap “Open in Chrome” above.",
  "Chrome-இல் திற":"Open in Chrome","(அல்லது ⋮ மெனு → Chrome-இல் திற)":"(or ⋮ menu → Open in Chrome)",
  "இந்தப் பக்கம் வேறு ஆப்பின் உள்ளே திறந்துள்ளது. உங்கள் போனை சரியாக அடையாளம் காண Chrome-இல் திறக்கவும்.":"This page opened inside another app. Open it in Chrome so your phone is recognised correctly.",
+ "வருகைப் பதிவு — உங்கள் பிரான்ச்சைத் தேர்வு செய்தால் அதன் நேரடி QR திறக்கும்.":"Attendance — choose your branch to open its live QR.",
+ "நேரடி QR":"Live QR","இணைக்க முடியவில்லை":"Could not connect","இணைப்பு இல்லை — மீண்டும் முயல்கிறது…":"No connection — retrying…",
  "பணி நேரம்":"Shift","இன்றைய IN":"Today's IN","இன்னும் இல்லை":"Not yet","பர்மிஷன் பயன்படுத்தியது":"Permission used","நிமி":"min",
  "இந்த போன் ஏற்கனவே வேறு ஊழியருக்கு பூட்டப்பட்டுள்ளது. அட்மினைத் தொடர்பு கொள்ளவும்.":"This phone is already locked to another staff member. Contact the admin.",
  "இந்த போன் இவருக்கு பூட்டப்பட்டுள்ளது: ":"This phone is locked to: ","அட்மின் பேனலில் இவருக்கு “போன் ரீசெட்” அழுத்தவும்.":"Ask the admin to press “Phone reset” for this person.",
@@ -604,6 +607,11 @@ function localStore(){
       if(qr&&!q.br) throw rerr(q.reason||'qrbad');
       return {branch:q.br?{id:q.br.id,name:q.br.name}:null,date:today(),staff:Object.entries(S.staff).map(([id,s])=>({id,name:s.name,branch:s.branch||''})).sort((a,b)=>a.name.localeCompare(b.name))};
     },
+    screen:async branch=>{ const brs=S.cfg.branches||[];
+      if(!branch) return {branches:brs.map(b=>({id:b.id,name:b.name}))};
+      const b=brs.find(x=>x.id===branch); if(!b) throw rerr('nobranch');
+      if(!b.qr){ b.qr=newQrCode(); save(); }
+      const now=Date.now(), slot=Math.floor(now/30000); return {name:b.name,slot,token:await qrToken(b.qr,b.id,slot),now}; },
     hello:async (sid,qr)=>{ const s=S.staff[sid]; if(!s) throw rerr('nostaff');
       const brs=S.cfg.branches||[], q=qr?await verifyLocalQr(brs,qr,!!S.cfg.rotQr):{br:null,reason:null};
       const b=brs.find(x=>x.id===s.branch), on=!!(b&&b.timeOn&&b.inTime&&b.outTime);
@@ -685,6 +693,7 @@ async function fireStore(){
     tenantWatch:cb=>fs.collection('tenants').doc(TID).onSnapshot(s=>cb(s.exists?{id:s.id,...s.data()}:null),()=>{}),
     brandWatch:cb=>fs.collection('brand').doc('main').onSnapshot(s=>cb(s.exists?s.data():{}),()=>{}),
     staffList:qr=>call('attendance',{action:'staffList',qr,tenantId:TID}),
+    screen:branch=>call('qrScreen',{tenantId:TID,branch}),   // public QR screens: branch list / current token
     hello:(sid,qr)=>call('attendance',{action:'hello',sid,device:deviceKey(),qr,saved:SID_SAVED,tenantId:TID}),
     mark:(sid,kind,pos,qr,reason,extra)=>call('attendance',{action:kind,sid,device:deviceKey(),qr,reason,saved:SID_SAVED,tenantId:TID,...(extra||{}),...(pos||{})}),
     registerWifi:async branch=>{
@@ -760,7 +769,8 @@ function paintOrg(n){ n=n||((TID!=='main'||cfg.orgName)?orgName():''); if(n) doc
 const IN_APP=/Android/i.test(navigator.userAgent)&&(/; wv\)/.test(navigator.userAgent)||/GSA\//.test(navigator.userAgent));
 const chromeUrl=()=>{ const sp=new URLSearchParams(location.search); if(location.hash) sp.set('h',location.hash.slice(1));
   return 'intent://'+location.host+location.pathname+(sp.toString()?'?'+sp:'')+'#Intent;scheme=https;package=com.android.chrome;end'; };
-const hash=location.hash.slice(1), isAdmin=hash==='admin', dispId=hash.startsWith('display-')?hash.slice(8):null;
+/* admin panel only at /admin (or the old #admin); the main page is the public branch list */
+const hash=location.hash.slice(1), isAdmin=hash==='admin'||/^\/admin\/?$/.test(location.pathname), dispId=hash.startsWith('display-')?hash.slice(8):null;
 /* #q-<branch>-<code> or ?q=<branch>-<slot>-<token> = branch QR code */
 const qStr=new URLSearchParams(location.search).get('q')||(hash.startsWith('q-')?hash.slice(2):'');
 const qrM=qStr.match(/^([A-Za-z0-9_]{1,40})-(?:(\d+)-)?([a-f0-9]{16,64})$/), qrScan=qrM?{b:qrM[1],...(qrM[2]?{slot:Number(qrM[2])}:{}),t:qrM[3]}:null;
@@ -988,7 +998,7 @@ async function showQr(id,fresh){
 }
 $('qrLive').onclick=()=>{ if(!qrOpen) return; const b=(cfg.branches||[]).find(x=>x.id===qrOpen);
   if(b?.qr){ try{localStorage.setItem('vh_disp_'+b.id,JSON.stringify({id:b.id,name:b.name,qr:b.qr}));}catch{} }
-  $('qrBox').classList.add('hide'); location.href=location.pathname+(tq()?'?'+tq():'')+'#display-'+qrOpen; location.reload(); };
+  $('qrBox').classList.add('hide'); location.href='/'+(tq()?'?'+tq():'')+'#display-'+qrOpen; };   // same page: the hashchange listener reloads
 $('qrClose').onclick=()=>{ $('qrBox').classList.add('hide'); qrOpen=null; };
 $('qrBox').onclick=e=>{ if(e.target===$('qrBox')) $('qrClose').onclick(); };
 $('qrNew').onclick=()=>{ const k=$('qrNew').dataset;
@@ -1185,27 +1195,48 @@ async function staffMode(){
 async function displayMode(){
   ['adminTop','admin','staffSec','sumSec','staffView','landing'].forEach(i=>$(i).classList.add('hide'));
   $('qrDisplay').classList.remove('hide');
-  let b=(cfg.branches||[]).find(x=>x.id===dispId);
-  if(!b){ try{ b=JSON.parse(localStorage.getItem('vh_disp_'+dispId)); }catch{} }
-  if(!b||!b.qr){ $('dName').textContent=L('லிங்க் தவறானது'); $('dCount').textContent=L('நிர்வாகத்தைத் தொடர்பு கொள்ளவும்'); return; }
-  $('dName').textContent=b.name;
+  /* the code comes from the server every 30 s (the branch secret stays there), so this screen needs no login,
+     never goes stale after "New QR", and a wrong clock on this device does not matter */
   try{ await loadQr(); }catch(er){ $('dCount').textContent=er.message; return; }
   try{ if(navigator.wakeLock) navigator.wakeLock.request('screen').catch(()=>{}); }catch{}
-  let lastSlot=-1;
-  async function drawDisp(){
-    const now=Date.now(), slot=Math.floor(now/30000), rem=30-Math.floor((now%30000)/1000);
-    $('dClock').textContent=new Date(now).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit',second:'2-digit'});
-    $('dCount').textContent=rem+'s';
-    $('dBar').style.width=(rem/30*100)+'%';
-    if(slot!==lastSlot){
-      lastSlot=slot;
-      const tok=await qrToken(b.qr,b.id,slot);
+  let lastSlot=-1, skew=0, busy=false, retryAt=0;
+  async function fetchQr(slotWanted){
+    busy=true;
+    try{
+      const r=await store.screen(dispId);
+      skew=r.now-Date.now(); lastSlot=r.slot; $('dName').textContent=r.name; if(r.org) paintOrg(r.org);
       const base=DEMO?(location.origin+location.pathname+'?demo&q='):(appBase()+'?'+(tq()?tq()+'&':'')+'q=');
-      const q=qrcode(0,'M'); q.addData(base+b.id+'-'+slot+'-'+tok); q.make();
+      const q=qrcode(0,'M'); q.addData(base+dispId+'-'+r.slot+'-'+r.token); q.make();
       $('dQr').innerHTML=q.createSvgTag({cellSize:8,margin:4,scalable:true});
+    }catch(er){
+      if(er.reason==='nobranch'){ $('dName').textContent=L('லிங்க் தவறானது'); $('dQr').innerHTML=''; }
+      else $('dCount').textContent=L('இணைப்பு இல்லை — மீண்டும் முயல்கிறது…');
+      retryAt=Date.now()+5000;
     }
+    busy=false;
+  }
+  function drawDisp(){
+    const now=Date.now()+skew, slot=Math.floor(now/30000), rem=30-Math.floor((now%30000)/1000);
+    $('dClock').textContent=new Date(now).toLocaleTimeString('en-IN',{hour:'numeric',minute:'2-digit',second:'2-digit'});
+    if(Date.now()>=retryAt) $('dCount').textContent=rem+'s';
+    $('dBar').style.width=(rem/30*100)+'%';
+    if(slot!==lastSlot&&!busy&&Date.now()>=retryAt) fetchQr(slot);
   }
   drawDisp(); setInterval(drawDisp,1000);
+}
+
+/* ---------- public main page: pick a branch → its live QR ---------- */
+async function landingMode(){
+  let list=null, err=null;
+  const draw=()=>{ const box=$('brList');
+    if(err){ box.innerHTML=`<span class="muted">${esc(err.reason?reasonMsg(err.reason):L('இணைக்க முடியவில்லை'))}</span>`; return; }
+    if(!list) return;
+    box.innerHTML=list.length?list.map(b=>`<button type="button" data-br="${esc(b.id)}">${esc(b.name)} — ${esc(L('நேரடி QR'))}</button>`).join('')
+      :`<span class="muted">${esc(L('பிரான்ச் அமைக்கப்படவில்லை'))}</span>`;
+    box.querySelectorAll('button[data-br]').forEach(x=>x.onclick=()=>go('display-'+x.dataset.br)); };
+  onLang=draw;
+  try{ const r=await store.screen(); list=r.branches||[]; if(r.org) paintOrg(r.org); }catch(er){ err=er; }
+  draw();
 }
 
 /* ---------- start ---------- */
@@ -1215,7 +1246,7 @@ async function start(){
   if(DEMO) subCfg();   // live version: settings are admin-only, loaded after sign-in (boot)
   if(dispId) return displayMode();
   if(isStaff) return staffMode();
-  if(!isAdmin) return;
+  if(!isAdmin) return landingMode();
   if(DEMO) return boot();   // demo data lives only in this browser — no login needed
   /* live version: username (or old e-mail login) + password + serial key. The server checks the role, the key and the licence. */
   const auth=store.auth, gate=$('pinGate'), btn=$('logBtn');
@@ -1283,7 +1314,6 @@ function boot(){ if(!DEMO) subCfg(); store.staff(r=>{staff=r;staffById=Object.fr
   onLang=()=>{ showCfg(); renderAdmin(); $('bSave').textContent=L(editId?'மாற்றத்தைச் சேமி':'பிரான்ச் சேர்'); $('fSave').textContent=L(sEditId?'மாற்றத்தைச் சேமி':'சேர்'); }; onLang(); }
 function go(h){ location.hash=h; location.reload(); }
 addEventListener('hashchange',()=>location.reload());
-$('toAdmin').onclick=()=>go('admin');
 if(isStaff || dispId || !isAdmin){ ['adminTop','admin','staffSec','sumSec'].forEach(i=>$(i).classList.add('hide')); }
 if(dispId) $('qrDisplay').classList.remove('hide');
 else if(isStaff) $('staffView').classList.remove('hide');

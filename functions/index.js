@@ -372,6 +372,35 @@ exports.attendance = onCall({ region: REGION }, async (request) => {
 });
 
 /** Admin only: save the public IP of the Wi-Fi the admin is connected to, for one branch. */
+/** Public branch QR screens (no login). Without `branch`: the branch list for the main page.
+ *  With `branch`: the current 30-second QR token. The branch secret never leaves the server. */
+exports.qrScreen = onCall({ region: REGION }, async (request) => {
+  const tid = cleanTid(request.data?.tenantId), B = base(tid);
+  const lic = await licenceProblem(tid);
+  if (lic) throw fail(lic);
+  const ref = B.collection("config").doc("main");
+  const cfg = (await ref.get()).data() || {};
+  const all = cfg.branches || [];
+  const id = request.data?.branch;
+  if (!id) return { org: cfg.orgName || "", branches: all.map((b) => ({ id: b.id, name: b.name })) };
+  let b = all.find((x) => x.id === id);
+  if (!b) throw fail("nobranch");
+  if (typeof b.qr !== "string" || b.qr.length < 16) {
+    // first screen for this branch: create its secret (same format as the admin page)
+    b = await db.runTransaction(async (tx) => {
+      const c = (await tx.get(ref)).data() || {}, list = c.branches || [];
+      const cur = list.find((x) => x.id === id);
+      if (!cur) throw fail("nobranch");
+      if (typeof cur.qr === "string" && cur.qr.length >= 16) return cur;
+      const qr = crypto.randomBytes(12).toString("hex");
+      tx.update(ref, { branches: list.map((x) => (x.id === id ? { ...x, qr } : x)) });
+      return { ...cur, qr };
+    });
+  }
+  const now = Date.now(), slot = Math.floor(now / 30000);
+  return { org: cfg.orgName || "", name: b.name, slot, token: qrToken(b.qr, b.id, slot), now };
+});
+
 /** Admin "Phone reset": free the staff member's phone lock and block that old phone from re-locking.
  *  Pressing it again while no phone is locked clears the block (same phone may be used again). */
 exports.resetDevice = onCall({ region: REGION }, async (request) => {

@@ -2,6 +2,7 @@
   "hosting": {
     "public": "public",
     "ignore": ["firebase.json", "**/.*"],
+    "rewrites": [{ "source": "/admin", "destination": "/index.html" }, { "source": "/admin/", "destination": "/index.html" }],
     "headers": [{ "source": "**", "headers": [{ "key": "Cache-Control", "value": "no-cache" }] }]
   },
   "firestore": {
