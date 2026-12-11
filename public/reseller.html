@@ -13,7 +13,11 @@
    PICTURE: brand band with live counts → tabbed ledgers (keys, resellers, hospitals, brand)
    COLOUR/TYPE: master-brand colour band (default hospital blue), white, amber for keys; Mukta Malar, keys in tabular mono
    LAYOUT: band + counts → tabs → form card on top of each ledger → table */
-:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1620);--ink:light-dark(#10202e,#e6eef5);--mute:light-dark(#5b6b78,#93a4b2);--line:light-dark(#e1e7ec,#22313f);--brand:#0b4f8a;--soft:light-dark(#eef4fa,#162a3d);--card:light-dark(#f6f8fa,#121e2a);--ok:light-dark(#1d7a4c,#5fd39a);--bad:light-dark(#c63d31,#ff8a7d);--warn:light-dark(#8a5a00,#f2c24f);--key:light-dark(#a35a00,#ffc46b)}
+/* plain colours first: older / built-in phone browsers do not understand light-dark() */
+:root{color-scheme:light dark;--bg:#fff;--ink:#10202e;--mute:#5b6b78;--line:#e1e7ec;--brand:#0b4f8a;--soft:#eef4fa;--card:#f6f8fa;--ok:#1d7a4c;--bad:#c63d31;--warn:#8a5a00;--key:#a35a00}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0e1620;--ink:#e6eef5;--mute:#93a4b2;--line:#22313f;--soft:#162a3d;--card:#121e2a;--ok:#5fd39a;--bad:#ff8a7d;--warn:#f2c24f;--key:#ffc46b}}
+:root[data-theme=dark]{--bg:#0e1620;--ink:#e6eef5;--mute:#93a4b2;--line:#22313f;--soft:#162a3d;--card:#121e2a;--ok:#5fd39a;--bad:#ff8a7d;--warn:#f2c24f;--key:#ffc46b}
+@supports(color:light-dark(#000,#fff)){:root{color-scheme:light dark;--bg:light-dark(#fff,#0e1620);--ink:light-dark(#10202e,#e6eef5);--mute:light-dark(#5b6b78,#93a4b2);--line:light-dark(#e1e7ec,#22313f);--brand:#0b4f8a;--soft:light-dark(#eef4fa,#162a3d);--card:light-dark(#f6f8fa,#121e2a);--ok:light-dark(#1d7a4c,#5fd39a);--bad:light-dark(#c63d31,#ff8a7d);--warn:light-dark(#8a5a00,#f2c24f);--key:light-dark(#a35a00,#ffc46b)}}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Mukta Malar",system-ui,sans-serif;overflow-x:clip}

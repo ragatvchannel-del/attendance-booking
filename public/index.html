@@ -27,7 +27,11 @@
    PICTURE: live register board — big counts, then the sheet with location chips
    COLOUR/TYPE: white, deep hospital blue band, coral for absent/outside; Mukta Malar
    LAYOUT: blue band with counts → register → staff & settings → monthly summary */
-:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1620);--ink:light-dark(#10202e,#e6eef5);--mute:light-dark(#5b6b78,#93a4b2);--line:light-dark(#e1e7ec,#22313f);--blue:light-dark(#0b4f8a,#123f66);--blue2:light-dark(#e8f1f9,#162a3d);--ok:light-dark(#1d7a4c,#5fd39a);--bad:light-dark(#d4483b,#ff8a7d);--lv:light-dark(#8a5a00,#f2c24f);--card:light-dark(#f6f8fa,#121e2a)}
+/* plain colours first: older / built-in phone browsers do not understand light-dark() */
+:root{color-scheme:light dark;--bg:#ffffff;--ink:#10202e;--mute:#5b6b78;--line:#e1e7ec;--blue:#0b4f8a;--blue2:#e8f1f9;--ok:#1d7a4c;--bad:#d4483b;--lv:#8a5a00;--card:#f6f8fa}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0e1620;--ink:#e6eef5;--mute:#93a4b2;--line:#22313f;--blue:#123f66;--blue2:#162a3d;--ok:#5fd39a;--bad:#ff8a7d;--lv:#f2c24f;--card:#121e2a}}
+:root[data-theme=dark]{--bg:#0e1620;--ink:#e6eef5;--mute:#93a4b2;--line:#22313f;--blue:#123f66;--blue2:#162a3d;--ok:#5fd39a;--bad:#ff8a7d;--lv:#f2c24f;--card:#121e2a}
+@supports(color:light-dark(#000,#fff)){:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0e1620);--ink:light-dark(#10202e,#e6eef5);--mute:light-dark(#5b6b78,#93a4b2);--line:light-dark(#e1e7ec,#22313f);--blue:light-dark(#0b4f8a,#123f66);--blue2:light-dark(#e8f1f9,#162a3d);--ok:light-dark(#1d7a4c,#5fd39a);--bad:light-dark(#d4483b,#ff8a7d);--lv:light-dark(#8a5a00,#f2c24f);--card:light-dark(#f6f8fa,#121e2a)}}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Mukta Malar",system-ui,sans-serif;overflow-x:clip}
@@ -96,7 +100,7 @@ table{width:100%;border-collapse:collapse}th,td{padding:10px 8px;border-bottom:1
 .b-p{background:color-mix(in srgb,var(--ok) 15%,transparent);color:var(--ok)}.b-a{background:color-mix(in srgb,var(--bad) 15%,transparent);color:var(--bad)}.b-l{background:color-mix(in srgb,var(--lv) 18%,transparent);color:var(--lv)}
 .geo{display:block;font-size:12px;font-weight:600;color:var(--ok);text-decoration:none;white-space:nowrap}.geo.out{color:var(--bad)}
 .late{color:var(--bad);font-size:12px;font-weight:600}
-.b-w{background:var(--blue2);color:var(--ink)}.b-f{background:color-mix(in srgb,var(--bad) 15%,transparent);color:var(--bad)}.b-s{background:color-mix(in srgb,#1f8f55 16%,transparent);color:#1f8f55}.b-d{background:color-mix(in srgb,#f08a5d 22%,transparent);color:light-dark(#9a4a1f,#f6b08f)}
+.b-w{background:var(--blue2);color:var(--ink)}.b-f{background:color-mix(in srgb,var(--bad) 15%,transparent);color:var(--bad)}.b-s{background:color-mix(in srgb,#1f8f55 16%,transparent);color:#1f8f55}.b-d{background:color-mix(in srgb,#f08a5d 22%,transparent);color:#9a4a1f;color:light-dark(#9a4a1f,#f6b08f)}
 .acts{display:flex;flex-wrap:wrap;gap:6px}.acts button,.acts a{min-height:38px;padding:0 10px;font-size:14px}
 .acts a{display:inline-flex;align-items:center;border-radius:10px;background:#1f8f55;color:#fff;text-decoration:none;font-weight:600}
 #msg{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:10px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:9;max-width:90vw}
